@@ -111,6 +111,14 @@ document.addEventListener("DOMContentLoaded", () => {
     // --- NAVIGATION RENDERING ---
     const renderSidebar = () => {
         const ul = document.createElement("ul");
+        const osItem = document.createElement("li");
+        const osLink = document.createElement("a");
+        osLink.href = "https://os.itnauka.org/";
+        osLink.className = "nav-link";
+        osLink.innerHTML = '<i class="fas fa-display" aria-hidden="true" style="color: #3b82f6"></i><span>Операційна система «Віконце»</span>';
+        osItem.appendChild(osLink);
+        ul.appendChild(osItem);
+
         CATEGORIES.forEach(cat => {
             const li = document.createElement("li");
             const a = document.createElement("a");
