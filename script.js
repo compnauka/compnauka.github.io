@@ -114,6 +114,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const osItem = document.createElement("li");
         const osLink = document.createElement("a");
         osLink.href = "https://os.itnauka.org/";
+        osLink.target = "_blank";
+        osLink.rel = "noopener";
         osLink.className = "nav-link";
         osLink.innerHTML = '<i class="fas fa-display" aria-hidden="true" style="color: #3b82f6"></i><span>Операційна система «Віконце»</span>';
         osItem.appendChild(osLink);
