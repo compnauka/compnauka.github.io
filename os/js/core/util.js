@@ -135,7 +135,7 @@
     canWriteProfile(id) {
       if (!id?.startsWith('classroom-')) return true;
       const classroom = store.rawGet('classroom', null);
-      return classroom?.id === id && classroom.expiresAt > Date.now();
+      return classroom?.id === id;
     },
     get(key, def) {
       if (store.temporary) return temporaryProfile.has(key) ? temporaryProfile.get(key) : def;
@@ -143,12 +143,12 @@
     },
     set(key, value) {
       if (store.temporary) { temporaryProfile.set(key, value); return true; }
-      if (!store.canWriteProfile(store.profileId)) return false;
+      if (!store.profileId || !store.canWriteProfile(store.profileId)) return false;
       return store.rawSet('p.' + store.profileId + '.' + key, value);
     },
     remove(key) {
       if (store.temporary) temporaryProfile.delete(key);
-      else store.rawRemove('p.' + store.profileId + '.' + key);
+      else if (store.profileId && store.canWriteProfile(store.profileId)) store.rawRemove('p.' + store.profileId + '.' + key);
     },
     removeProfileData(id) {
       Object.keys(localStorage)
@@ -200,6 +200,7 @@
     wallpaper: 'dawn',
     theme: 'light',
     iconSize: 'm',
+    desktopLayout: 'free',
     singleClick: false,
     showExt: false, // позначка з типом файла (.txt, .png) на значках
     sounds: true,

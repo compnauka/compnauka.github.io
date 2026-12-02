@@ -7,6 +7,7 @@
   const { tr } = VOS.i18n;
   const DB_NAME = 'vikontse';
   const STORE = 'nodes';
+  const draftProfile = (profile) => 'drafts:' + profile;
   let dbPromise = null;
 
   function open() {
@@ -37,27 +38,44 @@
     tx.onabort = () => reject(tx.error || new Error(tr('Транзакцію скасовано')));
   });
 
-  /** Усі вузли профілю (без службових полів key/profile). */
-  async function loadProfile(profile) {
+  async function profileRows(profile) {
     const db = await open();
     const tx = db.transaction(STORE, 'readonly');
     const req = tx.objectStore(STORE).index('profile').getAll(profile);
-    const rows = await new Promise((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       req.onsuccess = () => resolve(req.result || []);
       req.onerror = () => reject(req.error);
     });
+  }
+
+  /** Усі вузли профілю (без службових полів key/profile). */
+  async function loadProfile(profile) {
+    const rows = await profileRows(profile);
     return rows.map(({ key, profile: p, ...node }) => node);
   }
 
+  async function loadDrafts(profile) {
+    const rows = await profileRows(draftProfile(profile));
+    return rows.map(({ key, profile: p, ...change }) => change);
+  }
+
+  function saveDrafts(profile, changes) {
+    return saveRecords(profile, draftProfile(profile), changes, []);
+  }
+
   /** Зберігає змінені вузли й видаляє прибрані — однією транзакцією. */
-  async function saveNodes(profile, puts, removes) {
+  function saveNodes(profile, puts, removes) {
+    return saveRecords(profile, profile, puts, removes);
+  }
+
+  async function saveRecords(profile, owner, puts, removes) {
     if (!puts.length && !removes.length) return;
     const db = await open();
     if (!VOS.store.canWriteProfile(profile)) throw new Error(tr('Сеанс завершився.'));
     const tx = db.transaction(STORE, 'readwrite');
     const s = tx.objectStore(STORE);
-    for (const n of puts) s.put({ ...n, key: profile + '/' + n.id, profile });
-    for (const id of removes) s.delete(profile + '/' + id);
+    for (const record of puts) s.put({ ...record, key: owner + '/' + record.id, profile: owner });
+    for (const id of removes) s.delete(owner + '/' + id);
     await done(tx);
   }
 
@@ -65,11 +83,13 @@
     const db = await open();
     const tx = db.transaction(STORE, 'readwrite');
     const idx = tx.objectStore(STORE).index('profile');
-    const req = idx.openKeyCursor(IDBKeyRange.only(profile));
-    req.onsuccess = () => {
-      const c = req.result;
-      if (c) { tx.objectStore(STORE).delete(c.primaryKey); c.continue(); }
-    };
+    for (const owner of [profile, draftProfile(profile)]) {
+      const req = idx.openKeyCursor(IDBKeyRange.only(owner));
+      req.onsuccess = () => {
+        const c = req.result;
+        if (c) { tx.objectStore(STORE).delete(c.primaryKey); c.continue(); }
+      };
+    }
     await done(tx);
   }
 
@@ -95,5 +115,5 @@
     return false;
   }
 
-  VOS.db = { open, loadProfile, saveNodes, clearProfile, estimate, persist };
+  VOS.db = { open, loadProfile, saveNodes, loadDrafts, saveDrafts, clearProfile, estimate, persist };
 })();

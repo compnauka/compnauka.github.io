@@ -9,11 +9,13 @@
 
   const SPECIAL = {
     root: { name: "Комп'ютер", icon: 'computer' },
+    'disk-c': { name: 'Локальний диск (C:)', icon: 'drive' },
     desktop: { name: 'Робочий стіл', icon: 'folder-desktop' },
     docs: { name: 'Документи', icon: 'folder-docs' },
     pics: { name: 'Малюнки', icon: 'folder-pics' },
     trash: { name: 'Кошик', icon: 'trash' },
   };
+  const DISK_FOLDERS = ['desktop', 'docs', 'pics'];
   const BAD_CHARS = /[\\/:*?"<>|]/;
 
   let nodes = {};
@@ -23,6 +25,52 @@
   let saved = new Map();
   let flushing = Promise.resolve();
   let revision = 0;
+  let undoHistory = [], undoGroup = null;
+  function clearUndo() { undoHistory = []; undoGroup = null; }
+  function beginUndoGroup() { if (!undoGroup) undoGroup = []; }
+  function endUndoGroup() { if (undoGroup?.length) undoHistory.push(undoGroup); undoGroup = null; }
+  function undoBefore(n) { return { parent: n.parent, name: n.name, origParent: n.origParent, trashed: n.trashed, desktopPosition: n.desktopPosition }; }
+  function recordUndo(kind, n, before) {
+    const entry = { kind, id: n.id, before, after: { parent: n.parent, name: n.name } };
+    if (undoGroup) undoGroup.push(entry); else undoHistory.push([entry]);
+    if (undoHistory.length > 100) undoHistory.shift();
+  }
+  function undoLabel() {
+    const entries = undoHistory[undoHistory.length - 1];
+    if (!entries) return tr('Скасувати');
+    if (new Set(entries.map((entry) => entry.kind)).size !== 1) return tr('Скасувати дію');
+    return tr(({ move: 'Скасувати переміщення', position: 'Скасувати переміщення значків', rename: 'Скасувати перейменування', trash: 'Скасувати видалення' })[entries[0].kind]);
+  }
+  function undo() {
+    const entries = undoHistory[undoHistory.length - 1];
+    if (!entries) return false;
+    const ids = new Set(entries.map((entry) => entry.id)), destinations = new Set();
+    for (const entry of entries) {
+      const n = get(entry.id), dest = get(entry.before.parent);
+      const key = entry.before.parent + '\0' + entry.before.name.toLocaleLowerCase('uk');
+      if (!n || isProtected(entry.id) || n.parent !== entry.after.parent || n.name !== entry.after.name ||
+          !dest || dest.type !== 'folder' || entry.before.parent === 'root' ||
+          isInTrash(entry.before.parent) || isDescendant(entry.before.parent, entry.id) || destinations.has(key) ||
+          children(entry.before.parent).some((other) => other.id !== entry.id && !ids.has(other.id) && other.name.toLocaleLowerCase('uk') === entry.before.name.toLocaleLowerCase('uk'))) {
+        throw new Error(tr('Не вдалося скасувати дію: об’єкт або його папка змінилися, або початкова назва вже зайнята.'));
+      }
+      destinations.add(key);
+    }
+    undoHistory.pop();
+    const parents = [];
+    for (const entry of entries.slice().reverse()) {
+      const n = get(entry.id);
+      parents.push(n.parent, entry.before.parent);
+      n.parent = entry.before.parent; n.name = entry.before.name;
+      if (entry.before.origParent === undefined) delete n.origParent; else n.origParent = entry.before.origParent;
+      if (entry.before.trashed === undefined) delete n.trashed; else n.trashed = entry.before.trashed;
+      if (entry.before.desktopPosition === undefined) delete n.desktopPosition; else n.desktopPosition = entry.before.desktopPosition;
+      if (entry.kind !== 'position') n.placed = now();
+    }
+    changed(parents);
+    bus.emit('fs:undo', { entries });
+    return true;
+  }
 
   const metaOf = (n) => { const { content, ...m } = n; return JSON.stringify(m); };
 
@@ -243,9 +291,11 @@
     if (newName === n.name) return n;
     if (nameExists(n.parent, newName, id)) throw new Error(tr('Тут уже є об\'єкт з назвою «') + newName + tr('». Обери іншу назву.'));
     const oldName = n.name;
+    const before = undoBefore(n);
     n.name = newName;
     n.modified = now();
     changed([n.parent]);
+    recordUndo('rename', n, before);
     bus.emit('fs:rename', { node: n, oldName });
     return n;
   }
@@ -260,13 +310,33 @@
     if (isDescendant(target, id)) throw new Error(tr('Папку не можна покласти саму в себе.'));
     if (target === 'trash') return trash(id);
     const from = n.parent;
+    const before = undoBefore(n);
     n.name = uniqueName(target, n.name, id);
     n.parent = target;
     n.placed = now();
     delete n.origParent;
+    delete n.trashed;
     changed([from, target]);
+    recordUndo('move', n, before);
     bus.emit('fs:move', { node: n, from, to: target });
     return n;
+  }
+
+  function positionDesktop(positions) {
+    beginUndoGroup();
+    try {
+      for (const { id, x, y } of positions) {
+        const node = get(id);
+        if (node?.parent !== 'desktop' || isProtected(id) || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+        const before = undoBefore(node);
+        if (before.desktopPosition?.x === x && before.desktopPosition?.y === y) continue;
+        node.desktopPosition = { x, y };
+        recordUndo('position', node, before);
+      }
+    } finally {
+      endUndoGroup();
+    }
+    changed(['desktop']);
   }
 
   function cloneTree(id, parent, name) {
@@ -274,6 +344,7 @@
     const copy = { ...src, id: uid('f'), parent, name: name || src.name, created: now(), modified: now() };
     delete copy.system;
     delete copy.origParent;
+    delete copy.desktopPosition;
     add(copy);
     if (src.type === 'folder') children(id).forEach((c) => cloneTree(c.id, copy.id));
     return copy;
@@ -301,20 +372,24 @@
     if (isProtected(id)) throw new Error(tr('Цей системний значок не можна видалити.'));
     if (isInTrash(id)) return deleteForever(id);
     const from = n.parent;
+    const before = undoBefore(n);
     n.origParent = from;
     n.trashed = now();
     n.name = uniqueName('trash', n.name, id);
     n.parent = 'trash';
     changed([from, 'trash']);
+    recordUndo('trash', n, before);
     bus.emit('fs:trash', { node: n, from });
     VOS.sound.play('trash');
     return n;
   }
 
   function restore(id) {
+    clearUndo();
     const n = get(id);
     if (!n || n.parent !== 'trash') throw new Error(tr('Цього немає в кошику.'));
-    let to = n.origParent && get(n.origParent) && !isInTrash(n.origParent) ? n.origParent : 'desktop';
+    const original = n.origParent === 'root' ? 'disk-c' : n.origParent;
+    const to = original && get(original) && !isInTrash(original) ? original : 'desktop';
     n.parent = to;
     n.placed = now();
     n.name = uniqueName(to, n.name, id);
@@ -331,6 +406,7 @@
   }
 
   function deleteForever(id) {
+    clearUndo();
     const n = get(id);
     if (!n) return;
     if (isProtected(id)) throw new Error(tr('Цей системний значок не можна видалити.'));
@@ -341,6 +417,7 @@
   }
 
   function emptyTrash() {
+    clearUndo();
     const items = children('trash');
     items.forEach((c) => removeTree(c.id));
     changed(['trash']);
@@ -387,15 +464,17 @@
     }
   }
 
+  function systemFolder(id, parent, time = now()) {
+    return add({ id, type: 'folder', name: SPECIAL[id].name, parent, created: time, modified: time });
+  }
+
   function seed() {
     nodes = {};
     const t = now();
-    const sys = (id, parent) => add({ id, type: 'folder', name: SPECIAL[id].name, parent, created: t, modified: t });
-    sys('root', null);
-    sys('desktop', 'root');
-    sys('docs', 'root');
-    sys('pics', 'root');
-    sys('trash', null);
+    systemFolder('root', null, t);
+    systemFolder('disk-c', 'root', t);
+    DISK_FOLDERS.forEach((id) => systemFolder(id, 'disk-c', t));
+    systemFolder('trash', null, t);
 
     const link = (parent, name, app, args, extra) => add({ id: uid('l'), type: 'link', name, parent, app, args: args || null, created: t, modified: t, ...extra });
     const file = (parent, name, content) => add({ id: uid('f'), type: 'file', name, parent, content, created: t, modified: t });
@@ -432,10 +511,31 @@
     save();
   }
 
-  const valid = (list) => list && list.root && Object.keys(SPECIAL).every((id) => list[id]);
+  const valid = (list) => list && ['root', ...DISK_FOLDERS, 'trash'].every((id) => list[id]);
+
+  // Зберігаємо ідентифікатори вузлів, щоб не порушити ярлики й відновлення з кошика.
+  function migrateDisk() {
+    let touched = false;
+    if (!nodes['disk-c']) {
+      systemFolder('disk-c', 'root');
+      touched = true;
+    }
+    for (const n of Object.values(nodes)) {
+      if (n.parent === 'root' && n.id !== 'disk-c' && n.id !== 'trash') {
+        n.parent = 'disk-c';
+        touched = true;
+      }
+      if (n.origParent === 'root') {
+        n.origParent = 'disk-c';
+        touched = true;
+      }
+    }
+    return touched;
+  }
 
   /** Завантажує файли поточного профілю (store.profileId). Асинхронно: IndexedDB. */
-  async function load({ temporary = false } = {}) {
+  async function load({ temporary = false, exportOnly = false } = {}) {
+    clearUndo();
     if (temporary) {
       await flushNow();
       profile = store.profileId;
@@ -444,9 +544,11 @@
       seed();
       return;
     }
-    await loadRaw();
-    migrateNames();
-    addDefaultBrowserLink();
+    await loadRaw(exportOnly);
+    if (!exportOnly) {
+      migrateNames();
+      addDefaultBrowserLink();
+    }
   }
 
   /** Оновлення назв зі старих версій: «Мій комп'ютер» → «Комп'ютер». */
@@ -455,31 +557,43 @@
     for (const id of ['root', 'link-computer']) {
       if (nodes[id] && nodes[id].name === "Мій комп'ютер") { nodes[id].name = SPECIAL.root.name; touched = true; }
     }
+    for (const node of Object.values(nodes)) {
+      if (node.type === 'link' && node.app === 'browser' && !node.args && node.name === 'Навчальний браузер') {
+        node.name = uniqueName(node.parent, VOS.apps.get('browser').sourceName, node.id);
+        touched = true;
+      }
+    }
     if (touched) save();
   }
 
-  async function loadRaw() {
+  async function loadRaw(exportOnly = false) {
+    clearUndo();
     await flushNow(); // дописати зміни попереднього профілю до перемикання
     profile = store.profileId;
     saved = new Map();
     nodes = {};
+    backend = 'memory';
     let rows = null;
+    let readError = null;
     try {
       rows = await VOS.db.loadProfile(profile);
-      backend = 'idb';
+      if (!exportOnly) backend = 'idb';
     } catch (e) {
       console.warn('[fs] IndexedDB недоступна, працюю з localStorage', e);
-      backend = 'ls';
+      if (!exportOnly) backend = 'ls';
+      else if ('indexedDB' in window) readError = e;
     }
 
-    if (backend === 'idb' && rows.length) {
+    if (rows?.length) {
       const list = {};
       rows.forEach((n) => { list[n.id] = n; });
       if (valid(list)) {
         nodes = list;
         rows.forEach((n) => saved.set(n.id, { meta: metaOf(n), content: n.content }));
+        if (migrateDisk() && !exportOnly) save();
         return;
       }
+      if (exportOnly) throw new Error('Cannot export malformed filesystem');
       // пошкоджені дані — починаємо з чистого аркуша, старі записи приберемо при збереженні
       rows.forEach((n) => saved.set(n.id, { meta: '', content: null }));
     }
@@ -488,14 +602,16 @@
     const old = store.get('fs', null);
     if (old && valid(old.nodes)) {
       nodes = old.nodes;
+      const migrated = migrateDisk();
       if (backend === 'idb') {
         await flushNow();
         if (saved.size) store.remove('fs'); // перенесено — звільняємо localStorage
-      }
+      } else if (migrated && !exportOnly) save();
       return;
     }
+    if (readError) throw readError;
     seed();
-    await flushNow();
+    if (!exportOnly) await flushNow();
   }
 
   async function unload() {
@@ -504,6 +620,7 @@
   }
 
   async function discard() {
+    clearUndo();
     profile = null;
     await flushing;
     nodes = {};
@@ -512,6 +629,7 @@
   }
 
   function reset() {
+    clearUndo();
     seed();
     bus.emit('fs:change', { parents: Object.keys(SPECIAL), reset: true });
   }
@@ -525,7 +643,8 @@
   VOS.fs = {
     SPECIAL, load, unload, discard, reset, flush: flushNow, addNodes, get backend() { return backend; }, get, label, children, ancestors, pathString, isDescendant, isSpecialFolder, isInTrash, isProtected,
     ext, baseName, uniqueName, validateName, sizeOf, nameExists, findByName, searchByName,
-    createFolder, createFile, createLink, ensureDesktopAppLink, createShortcut, write, rename, move, copy, trash, restore, deleteForever, emptyTrash,
+    createFolder, createFile, createLink, ensureDesktopAppLink, createShortcut, write, rename, move, positionDesktop, copy, trash, restore, deleteForever, emptyTrash,
+    undo, undoLabel, beginUndoGroup, endUndoGroup, get canUndo() { return undoHistory.length > 0; },
     all: () => Object.values(nodes),
   };
 })();

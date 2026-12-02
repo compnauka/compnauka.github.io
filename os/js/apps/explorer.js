@@ -9,6 +9,7 @@
     { id: 'desktop', label: tr('Робочий стіл'), icon: 'folder-desktop' },
     { id: 'docs', label: tr('Документи'), icon: 'folder-docs' },
     { id: 'pics', label: tr('Малюнки'), icon: 'folder-pics' },
+    { id: 'disk-c', label: tr(fs.SPECIAL['disk-c'].name), icon: fs.SPECIAL['disk-c'].icon },
     { id: 'trash', label: tr('Кошик'), icon: 'trash' },
   ];
 
@@ -115,7 +116,8 @@
       list.forEach((n) => {
         const it = VOS.ui.renderItem(n);
         if (view === 'list') {
-          it.append(el('div.item-meta', n.type === 'folder' ? tr('Папка') : n.type === 'link' ? tr('Ярлик') : VOS.ui.typeName(n)),
+          const type = n.id === 'disk-c' ? tr('Диск') : n.type === 'folder' ? tr('Папка') : n.type === 'link' ? tr('Ярлик') : VOS.ui.typeName(n);
+          it.append(el('div.item-meta', type),
             el('div.item-meta', n.type === 'file' ? VOS.fmtSize(fs.sizeOf(n.id)) : ''),
             el('div.item-meta', VOS.fmtDate(n.modified)));
         }

@@ -11,91 +11,101 @@
 
   const profiles = () => store.rawGet('profiles', []);
   const saveProfiles = (list) => store.rawSet('profiles', list);
-  const CLASSROOM_DURATION = 45 * 60 * 1000;
   const classroom = () => store.rawGet('classroom', null);
   const lessonRequest = VOS.lessons?.request;
   const previewProfile = lessonRequest?.preview ? { id: VOS.uid('preview-'), name: tr('Перегляд учня'), avatar: 'owl' } : null;
   let previewLoaded = false;
-  let expiryTimer;
   let retiring = false;
   let entering = false;
+  let leaving = false;
+  let revoked = false;
   let sessionFullscreen = false;
 
+  // Серіалізуємо зміни активного уроку між вкладками, де доступні Web Locks.
+  const classroomLock = (action) => navigator.locks?.request
+    ? navigator.locks.request('vikontse.classroom', action)
+    : action();
+
   async function purge(id) {
-    store.removeProfileData(id);
     if (window.indexedDB) await VOS.db.clearProfile(id);
+    store.removeProfileData(id);
   }
 
-  async function retire(profile) {
+  function retire(profile, replacement) {
+    if (classroom()?.id !== profile.id) return false;
     const pending = new Set(store.rawGet('retiredClassrooms', []));
     pending.add(profile.id);
-    store.rawSet('retiredClassrooms', [...pending]);
-    if (classroom()?.id === profile.id) store.rawRemove('classroom');
-    if (session.profile?.id === profile.id) await VOS.fs.discard();
-    await purgeRetired();
+    if (!store.rawSet('retiredClassrooms', [...pending])) throw new Error('Cannot queue classroom removal');
+    if (replacement) {
+      if (!store.rawSet('classroom', replacement)) throw new Error('Cannot save new classroom');
+    } else {
+      store.rawRemove('classroom');
+    }
+    return true;
   }
 
   async function purgeRetired() {
+    const deferred = new Set();
     for (const id of store.rawGet('retiredClassrooms', [])) {
+      // Запис у черзі може залишитися, якщо зберегти зміну уроку не вдалося.
+      if (classroom()?.id === id) continue;
       try {
         await purge(id);
         store.rawSet('retiredClassrooms', store.rawGet('retiredClassrooms', []).filter((key) => key !== id));
-      } catch (error) { console.warn('[session] очищення відкладено', error); }
+      } catch (error) {
+        deferred.add(id);
+        console.warn('[session] очищення відкладено', error);
+      }
     }
+    return deferred;
   }
 
-  async function checkExpiry() {
+  function syncClassroom() {
     const profile = session.profile;
-    if (!profile || store.temporary || entering || retiring || store.canWriteProfile(profile.id)) return;
-    retiring = true;
-    clearTimeout(expiryTimer);
-    show('login');
-    try { await retire(profile); }
-    finally { window.location.reload(); }
-  }
-
-  function scheduleExpiry(profile) {
-    clearTimeout(expiryTimer);
-    expiryTimer = setTimeout(checkExpiry, Math.max(0, profile.expiresAt - Date.now()));
+    if (previewProfile || revoked) return;
+    if (profile && !store.canWriteProfile(profile.id)) {
+      revoked = true;
+      VOS.drafts.suspend();
+      show('login');
+      window.location.reload();
+    } else if (!$('#login').hidden) {
+      renderLessonButtons();
+    }
   }
 
   const session = {
     AVATARS,
     AVATAR_NAMES,
     profile: null,
-    updateProfile(patch) {
+    async updateProfile(patch) {
       if (store.temporary) {
         Object.assign(previewProfile, patch);
         Object.assign(session.profile, patch);
         bus.emit('profile:change', { ...session.profile });
         return;
       }
-      const p = classroom();
-      if (p?.id !== session.profile.id || !store.canWriteProfile(p.id)) return;
-      const updated = { ...p, ...patch };
-      if (!store.rawSet('classroom', updated)) return;
-      Object.assign(session.profile, updated);
-      bus.emit('profile:change', { ...session.profile });
+      const id = session.profile?.id;
+      await classroomLock(() => {
+        const p = classroom();
+        if (p?.id !== id || session.profile?.id !== id || !id) return;
+        const updated = { ...p, ...patch };
+        if (!store.rawSet('classroom', updated)) return;
+        Object.assign(session.profile, updated);
+        bus.emit('profile:change', { ...session.profile });
+      });
     },
     async powerOff() {
       VOS.shell.closeStart();
-      if (!(await VOS.wm.closeAll(false))) return;
       await leave('off', () => bus.emit('power:off', {}));
     },
     async restart() {
       VOS.shell.closeStart();
-      if (!(await VOS.wm.closeAll(false))) return;
       await leave('restart');
     },
-    async switchUser() {
+    async finishLesson() {
       VOS.shell.closeStart();
-      if (store.temporary) { if (await VOS.wm.closeAll(false)) await leave('login'); return; }
-      if (!await VOS.dialog.confirm(tr('Завершити цей сеанс і видалити його роботи з браузера?'), {
-        title: tr('Завершити сеанс'), okText: tr('Завершити сеанс'), danger: true,
-      })) return;
-      retiring = true;
-      await retire(session.profile);
-      window.location.reload();
+      if (store.temporary) { await leave('login'); return; }
+      await finishLesson(session.profile);
     },
   };
   VOS.session = session;
@@ -125,6 +135,9 @@
     ['boot', 'login', 'off'].forEach((s) => { $('#' + s).hidden = s !== id; });
     document.body.classList.toggle('session', id === 'desktop');
     if (id !== 'desktop') {
+      VOS.ui.closeMenu();
+      $('#helper').hidden = true;
+      document.querySelectorAll('.hint-ring').forEach((ring) => ring.classList.remove('show'));
       exitSessionFullscreen();
       VOS.xray.close();
     }
@@ -145,6 +158,9 @@
   /* ---------- Вхід ---------- */
   function lessonLoginNote() {
     if (!lessonRequest) return null;
+    if (lessonRequest.single) return el('p.lesson-login-note', lessonRequest.lesson
+      ? [tr('Завдання для тебе: '), el('strong', lessonRequest.lesson.title)]
+      : tr('Посилання на завдання пошкоджене або завдання більше не доступне.'));
     return el('p.lesson-login-note', lessonRequest.lesson
       ? [tr('Урок «'), el('strong', lessonRequest.lesson.title), tr('». Завдання будуть у Совеняти.')]
       : tr('Посилання на урок пошкоджене або містить невідомі завдання.'));
@@ -196,13 +212,23 @@
     return details;
   }
 
-  async function openClassroom() {
-    if (previewProfile) return renderLogin();
-    const p = classroom();
-    if (p && !store.canWriteProfile(p.id)) await retire(p);
-    else if (p) await enter(p);
-    if (!p || !store.canWriteProfile(p.id)) renderLogin();
-    await purgeRetired();
+  function openClassroom() {
+    renderLogin();
+    if (!previewProfile) retryCleanup();
+  }
+
+  async function retryCleanup() {
+    try { return await classroomLock(purgeRetired); }
+    catch (error) {
+      console.warn('[session] очищення відкладено', error);
+      return null;
+    }
+  }
+
+  function renderLessonButtons() {
+    const hasLesson = Boolean(classroom());
+    $('#login-start-label').textContent = hasLesson ? tr('Продовжити урок') : tr('Почати урок');
+    $('#login-new-lesson').hidden = !hasLesson;
   }
 
   function renderLogin() {
@@ -216,32 +242,110 @@
     const notes = [lessonLoginNote(), oldProfiles()].filter(Boolean);
     context.replaceChildren(...notes);
     context.hidden = !notes.length;
+    renderLessonButtons();
     show('login');
+  }
+
+  function newProfile() {
+    return {
+      id: VOS.uid('classroom-'),
+      name: tr('Учень'),
+      avatar: 'owl',
+      created: Date.now(),
+      lessonSpec: lessonRequest?.lesson || null,
+    };
   }
 
   async function startSession(event) {
     event.preventDefault();
-    if (entering || retiring || previewProfile) return;
-    const current = classroom();
-    if (current && store.canWriteProfile(current.id)) {
-      requestSessionFullscreen();
-      return enter(current);
-    }
-    if (current) retire(current).catch(error => console.warn('[session]', error));
-    const created = Date.now();
-    const profile = {
-      id: VOS.uid('classroom-'),
-      name: tr('Учень'),
-      avatar: 'owl',
-      created,
-      expiresAt: created + CLASSROOM_DURATION,
-    };
-    if (!store.rawSet('classroom', profile)) {
-      VOS.dialog.error(tr('Браузер не дозволяє зберігати сеанс. Дозволь збереження даних сайту й спробуй ще раз.'));
-      return;
-    }
+    if (entering || retiring || leaving || previewProfile) return;
+    leaving = true;
     requestSessionFullscreen();
-    return enter(profile);
+    try {
+      const profile = await classroomLock(() => {
+        const current = classroom();
+        if (current && Object.hasOwn(current, 'lessonSpec')) return current;
+        const p = current ? { ...current, lessonSpec: lessonRequest?.lesson || null } : newProfile();
+        if (!store.rawSet('classroom', p) && !current) throw new Error('Cannot save classroom');
+        return p;
+      });
+      await enter(profile);
+    } catch (error) {
+      console.warn('[session]', error);
+      exitSessionFullscreen();
+      VOS.dialog.error(tr('Браузер не дозволяє зберігати сеанс. Дозволь збереження даних сайту й спробуй ще раз.'));
+    } finally {
+      leaving = false;
+    }
+  }
+
+  async function exportLesson(profile) {
+    const fromLogin = !session.profile;
+    try {
+      if (fromLogin) {
+        store.profileId = profile.id;
+        await VOS.fs.load({ exportOnly: true });
+      } else {
+        await VOS.fs.flush();
+        await VOS.drafts.flush();
+      }
+      const drafts = await VOS.drafts.exportEntries(profile.id);
+      if (!store.canWriteProfile(profile.id)) throw new Error('Classroom was ended in another tab');
+      await VOS.transfer.exportAll({ drafts, profile });
+    } finally {
+      if (fromLogin) {
+        await VOS.fs.discard();
+        store.profileId = null;
+      }
+    }
+  }
+
+  async function finishLesson(profile, startNew = false) {
+    if (!profile || entering || leaving || retiring) return;
+    retiring = true;
+    try {
+      while (store.canWriteProfile(profile.id)) {
+        const action = await VOS.dialog.choice(tr('Після завершення уроку всі його роботи й чернетки буде видалено з цього браузера. Можна спочатку завантажити ZIP-копію.'), [
+          { label: tr('Завантажити роботи'), value: 'export' },
+          { label: tr('Завершити урок'), value: 'finish', danger: true },
+          { label: tr('Скасувати'), value: 'cancel' },
+        ], { title: startNew ? tr('Почати новий урок') : tr('Завершити урок'), icon: 'alert' });
+        if (action === 'export') {
+          try { await exportLesson(profile); }
+          catch (error) {
+            console.warn('[session]', error);
+            await VOS.dialog.error(tr('Не вдалося завантажити копію робіт. Спробуй ще раз.'));
+          }
+          continue;
+        }
+        if (action !== 'finish') return;
+        const replacement = startNew ? newProfile() : null;
+        const ended = await classroomLock(() => retire(profile, replacement));
+        if (!ended) return;
+        if (session.profile) {
+          show('login');
+          VOS.drafts.suspend();
+          await VOS.fs.discard();
+          VOS.missions.onLeave();
+          VOS.missions.lastCompleted = null;
+          await VOS.wm.closeAll(true);
+          session.profile = null;
+          store.profileId = null;
+        }
+        const deferred = await retryCleanup();
+        if (replacement) await enter(replacement);
+        else renderLogin();
+        if (!deferred || deferred.has(profile.id)) {
+          VOS.dialog.alert(tr('Очищення робіт відкладено. Віконце повторить спробу під час наступного запуску.'));
+        }
+        return;
+      }
+    } catch (error) {
+      console.warn('[session]', error);
+      VOS.dialog.error(tr('Не вдалося завершити урок. Спробуй ще раз.'));
+    } finally {
+      retiring = false;
+    }
   }
 
   async function enter(p, temporary = false) {
@@ -259,42 +363,65 @@
     } catch (e) {
       console.error(e);
       entering = false;
-      if (!temporary && !store.canWriteProfile(p.id)) { checkExpiry(); return; }
+      if (!temporary && !store.canWriteProfile(p.id)) { syncClassroom(); return; }
       if (temporary) {
         $('#login-form').hidden = true;
         $('#login-teacher').hidden = true;
         $('#login-preview-error').hidden = false;
         show('login');
       } else {
+        await VOS.fs.discard();
+        session.profile = null;
+        store.profileId = null;
         renderLogin();
         VOS.dialog.error(tr('Не вдалося відкрити файли цього профілю. Спробуй оновити сторінку.'));
       }
       return;
     }
-    entering = false;
-    if (!temporary && !store.canWriteProfile(p.id)) { checkExpiry(); return; }
-    if (!temporary) scheduleExpiry(p);
-    show('desktop');
-    VOS.shell.start();
-    VOS.missions.onLogin();
-    VOS.sound.play('boot');
-    bus.emit('session:start', { profile: p });
+    try {
+      if (!temporary && !store.canWriteProfile(p.id)) { syncClassroom(); return; }
+      show('desktop');
+      VOS.shell.start();
+      VOS.missions.onLogin(temporary ? lessonRequest?.lesson : p.lessonSpec);
+      try { await VOS.drafts.restore(); }
+      catch (error) {
+        console.warn('[session]', error);
+        VOS.dialog.error(tr('Не вдалося відкрити чернетки. Спробуй оновити сторінку.'));
+      }
+      if (revoked) return;
+      VOS.missions.afterDraftRestore();
+      VOS.sound.play('boot');
+      bus.emit('session:start', { profile: p });
+    } finally {
+      entering = false;
+    }
   }
 
   async function leave(where, afterFlush) {
+    if (entering || leaving || retiring) return false;
+    leaving = true;
+    const controls = [$('#desktop'), $('#taskbar'), $('#helper')];
+    for (const node of controls) node.inert = true;
     try {
+      await VOS.drafts.flush();
       if (store.temporary) await VOS.fs.flush(); // попередній перегляд триває в цій вкладці
       else await VOS.fs.unload();
+      if (revoked) return false;
+      VOS.drafts.suspend();
+      if (afterFlush) afterFlush();
+      VOS.missions.onLeave();
+      await VOS.wm.closeAll(true);
     }
     catch (e) {
       console.error('[session] не вдалося зберегти файли перед виходом', e);
       VOS.dialog.error(tr('Не вдалося зберегти файли. Перевір вільне місце й спробуй ще раз.'));
       return false;
+    } finally {
+      for (const node of controls) node.inert = false;
+      leaving = false;
     }
-    if (afterFlush) afterFlush();
-    VOS.ui.closeMenu();
-    $('#helper').hidden = true;
-    document.querySelectorAll('.hint-ring').forEach((r) => r.classList.remove('show'));
+    session.profile = null;
+    store.profileId = null;
     if (where === 'off') {
       const praise = VOS.missions.lastCompleted === 'shutdown';
       VOS.missions.lastCompleted = null;
@@ -319,14 +446,16 @@
       button.addEventListener('click', () => setLanguage(language));
     });
     $('#login-form').addEventListener('submit', startSession);
+    $('#login-new-lesson').addEventListener('click', () => finishLesson(classroom(), true));
     $('#login-create-lesson').addEventListener('click', () => VOS.lessons.openBuilder());
     document.querySelectorAll("[data-ico]").forEach((e) => e.prepend(VOS.icon(e.dataset.ico)));
     VOS.wm.init();
     VOS.shell.init();
     VOS.missions.init();
     $('#off .power-on').addEventListener('click', () => boot(openClassroom));
-    window.addEventListener('storage', (event) => { if (!event.key || event.key === 'vikontse.classroom') checkExpiry(); });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkExpiry(); });
+    window.addEventListener('storage', (event) => { if (!event.key || event.key === 'vikontse.classroom') syncClassroom(); });
+    window.addEventListener('pageshow', syncClassroom);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) syncClassroom(); });
     // Не даємо браузеру масштабувати сторінку жестом і відкривати своє меню поза вікнами програм
     document.addEventListener('gesturestart', (e) => e.preventDefault());
     document.addEventListener('contextmenu', (e) => {

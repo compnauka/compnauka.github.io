@@ -32,6 +32,8 @@
     'chevron-right': '<path d="M9 6l6 6-6 6"/>',
     'chevron-down': '<path d="M6 9l6 6 6-6"/>',
     'arrow-up': '<path d="M12 19V5M6 11l6-6 6 6"/>',
+    'arrow-down': '<path d="M12 5v14m-6-6 6 6 6-6"/>',
+    'goto-line': '<path d="M4 5h16M4 10h9M4 19h16m-4-8 4 4-4 4m-7-4h11"/>',
     'arrow-right': '<path d="M5 12h14M13 6l6 6-6 6"/>',
     list: '<path d="M9 6h11M9 12h11M9 18h11"/>' + DOTS([[4.5, 6], [4.5, 12], [4.5, 18]]),
     grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
@@ -63,6 +65,7 @@
     brush: '<path d="M15.5 3.5l5 5-8 8-5-5z"/><path d="M7.5 11.5c-2.5 0-3.5 2-3.5 4s-1 3-2 4c3.5.5 8-.5 8-5"/>',
     eraser: '<path d="M8 20h12"/><path d="M4.6 15.4l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8.2z"/><path d="M9 11l5 5"/>',
     bucket: '<path d="M5 11l6-6 8 8-6 6a2 2 0 0 1-2.8 0L5 13.8a2 2 0 0 1 0-2.8z"/><path d="M5 12h14"/><path d="M20.5 16s1.5 2 1.5 3a1.5 1.5 0 0 1-3 0c0-1 1.5-3 1.5-3z"/>',
+    eyedropper: '<path d="M14 8l3.3-3.3a1.9 1.9 0 0 1 2.7 2.7l-3.3 3.3M12.5 6.5l5 5M13.7 7.7l-8 8L5 19l3.3-.7 8-8"/>',
     line: '<path d="M5 19L19 5"/>',
     rect: '<rect x="4" y="6" width="16" height="12" rx="1.5"/>',
     circle: '<ellipse cx="12" cy="12" rx="8.5" ry="7.5"/>',
@@ -156,6 +159,12 @@
       '<path d="M7 26l9-7 7 5 6-4 12 8v1.2A1.8 1.8 0 0 1 39.2 31H8.8A1.8 1.8 0 0 1 7 29.2z" fill="#4dabf7"/>' +
       '<rect x="11" y="13.5" width="13" height="9" rx="1.5" fill="#fff" opacity=".9"/><path d="M11 16h13" stroke="#ff9f43" stroke-width="1.6"/>' +
       '<path d="M20 34h8l1.8 6h-11.6z" fill="#64748b"/><rect x="14" y="40" width="20" height="3.5" rx="1.75" fill="#475569"/>',
+    drive:
+      '<path d="M7 27 12 12q1-3 4-3h16q3 0 4 3l5 15z" fill="#cbd5e1"/>' +
+      '<path d="M12 12q1-3 4-3h16q3 0 4 3l4 13H8z" fill="#e2e8f0"/>' +
+      '<rect x="6" y="25" width="36" height="14" rx="4" fill="#475569"/>' +
+      '<path d="M12 32h16" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"/>' +
+      '<circle cx="35" cy="32" r="2" fill="#69db7c"/>',
     trash: BIN + LID,
     'trash-full':
       BIN +

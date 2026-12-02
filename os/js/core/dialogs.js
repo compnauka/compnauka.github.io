@@ -135,6 +135,8 @@
 
       function render() {
         selected = null;
+        newFolderBtn.disabled = folder === 'root';
+        saveOrOpen.disabled = mode === 'save' && folder === 'root';
         crumbs.innerHTML = '';
         fs.ancestors(folder).forEach((n, i, a) => {
           crumbs.append(el('button.crumb', { type: 'button', on: { click: () => { folder = n.id; render(); } } }, fs.label(n)));
@@ -167,6 +169,7 @@
           d.close(selected);
           return;
         }
+        if (folder === 'root') return;
         let name = nameInput.value.trim();
         try {
           name = fs.validateName(name);
@@ -191,7 +194,8 @@
         mode === 'save' ? el('label.fp-name-row', el('span', tr('Назва файлу:')), nameInput) : null,
         typeHint,
       ].filter(Boolean)); // append() перетворює null на текст «null»
-      d.foot.append(btn(mode === 'save' ? tr('Зберегти') : tr('Відкрити'), 'btn-primary', ok), btn(tr('Скасувати'), '', () => d.close(null)));
+      const saveOrOpen = btn(mode === 'save' ? tr('Зберегти') : tr('Відкрити'), 'btn-primary', ok);
+      d.foot.append(saveOrOpen, btn(tr('Скасувати'), '', () => d.close(null)));
       render();
       if (mode === 'save') setTimeout(() => { nameInput.focus(); const b = fs.baseName(nameInput.value); nameInput.setSelectionRange(0, b.length); }, 40);
     }, { title: opts.title || (mode === 'save' ? tr('Зберегти як') : tr('Відкрити')), icon: mode === 'save' ? 'save' : 'folder-open', wide: true, className: 'file-picker' })

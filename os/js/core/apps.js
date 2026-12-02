@@ -3,43 +3,51 @@
   'use strict';
   const VOS = window.VOS;
   const { tr } = VOS.i18n;
-  const registry = {};
+  const registry = new Map();
+  const fileHandlers = new Map();
 
   const CATEGORIES = [
-    { id: 'write', name: tr('Пишу') },
-    { id: 'draw', name: tr('Малюю') },
-    { id: 'think', name: tr('Рахую й планую') },
-    { id: 'mouse', name: tr('Тренуюся з мишкою') },
-    { id: 'typing', name: tr('Вчуся друкувати') },
-    { id: 'games', name: tr('Граю й міркую') },
-    { id: 'computer', name: tr("Мій комп'ютер") },
+    { id: 'write', name: tr('Тексти'), icon: 'pencil' },
+    { id: 'draw', name: tr('Малювання'), icon: 'palette' },
+    { id: 'think', name: tr('Числа й схеми'), icon: 'calculator' },
+    { id: 'games', name: tr('Ігри'), icon: 'gamepad' },
+    { id: 'mouse', name: tr('Мишка'), icon: 'mouse' },
+    { id: 'typing', name: tr('Клавіатура'), icon: 'keyboard' },
+    { id: 'computer', name: tr('Файли й система'), icon: 'computer' },
   ];
 
-  /** def: {id, name, icon, color, category, desc, launch(args), url, width, height, exts, hidden} */
+  /** openExts задає розширення, які програма відкриває за замовчуванням. */
   function register(def) {
-    def.sourceName = def.name;
-    def.name = tr(def.name);
-    registry[def.id] = def;
-    if (!def.launch && def.url) {
-      def.launch = (args) => {
+    if (!def.id || registry.has(def.id)) throw new Error('Invalid or duplicate app id: ' + def.id);
+    if (!CATEGORIES.some(category => category.id === def.category)) throw new Error('Unknown category for app: ' + def.id);
+    const app = { ...def, sourceName: def.name, name: tr(def.name) };
+    const extensions = new Set((def.openExts || []).map(ext => ext.toLowerCase().replace(/^\./, '')));
+    for (const ext of extensions) {
+      if (!ext || ext === 'zip' || fileHandlers.has(ext)) throw new Error('Invalid or duplicate default file extension for ' + app.id + ': ' + ext);
+    }
+    if (!app.launch && app.url) {
+      app.launch = (args) => {
         const win = VOS.wm.open({
-          app: def.id, title: def.name, icon: def.icon, url: def.url,
-          width: def.width || 960, height: def.height || 640, minWidth: 320, minHeight: 240,
-          singleton: def.singleton === false ? null : def.id,
+          app: app.id, title: app.name, icon: app.icon, url: app.url,
+          width: app.width || 960, height: app.height || 640, minWidth: 320, minHeight: 240,
+          singleton: app.singleton === false ? null : app.id,
         });
         if (args && args.file && VOS.bridge) VOS.bridge.feed(win, args.file); // файл з Віконця → у програму сайту
         return win;
       };
     }
-    return def;
+    if (typeof app.launch !== 'function') throw new Error('Missing launcher for app: ' + app.id);
+    registry.set(app.id, app);
+    for (const ext of extensions) fileHandlers.set(ext, app.id);
+    return app;
   }
 
-  const get = (id) => registry[id] || null;
-  const name = (id) => (registry[id] ? registry[id].name : tr('Невідома програма'));
-  const list = (cat) => Object.values(registry).filter((a) => !a.hidden && (!cat || a.category === cat));
+  const get = (id) => registry.get(id) || null;
+  const name = (id) => get(id)?.name || tr('Невідома програма');
+  const list = (cat) => [...registry.values()].filter((a) => !a.hidden && (!cat || a.category === cat));
 
   function launch(id, args) {
-    const a = registry[id];
+    const a = get(id);
     if (!a) {
       VOS.dialog.error(tr('Програму не знайдено. Можливо, її видалили.'));
       return null;
@@ -54,7 +62,6 @@
     }
   }
 
-  const ASSOC = { txt: 'notepad', png: 'photos', jpg: 'photos', jpeg: 'photos', csv: 'komirnyk', html: 'drukaryk', flow: 'flowchart' };
 
   function openNode(id) {
     const n = VOS.fs.get(id);
@@ -78,8 +85,9 @@
       };
       return opened instanceof Promise ? opened.then(report) : report(opened);
     }
-    if (VOS.fs.ext(n.name) === 'zip') return VOS.transfer.extractZip(id);
-    const app = ASSOC[VOS.fs.ext(n.name)];
+    const ext = VOS.fs.ext(n.name);
+    if (ext === 'zip') return VOS.transfer.extractZip(id);
+    const app = fileHandlers.get(ext);
     if (app) {
       const win = launch(app, { file: id });
       if (win) VOS.bus.emit('file:open', { fileId: id, app, winId: win.id });
@@ -88,5 +96,5 @@
     VOS.dialog.alert(tr('Не знаю, якою програмою відкрити файл «') + n.name + '».', { title: tr('Невідомий тип файлу'), icon: 'file-unknown' });
   }
 
-  VOS.apps = { CATEGORIES, register, get, name, list, launch, openNode, ASSOC };
+  VOS.apps = { CATEGORIES, register, get, name, list, launch, openNode };
 })();

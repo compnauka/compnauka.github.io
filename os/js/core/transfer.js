@@ -11,7 +11,11 @@
   const MAX_ARCHIVE_CONTENT = 24 * 1024 * 1024;
   const MAX_ARCHIVE_ENTRIES = 1000;
   const MAX_ARCHIVE_FILE = MAX_ARCHIVE_CONTENT + 1024 * 1024;
-  const BACKUP_ROOTS = new Map([['робочий стіл', 'desktop'], ['документи', 'docs'], ['малюнки', 'pics'], ["комп'ютер", 'root']]);
+  const BACKUP_COMPUTER = "Комп'ютер";
+  const BACKUP_ROOTS = new Map([
+    ['робочий стіл', 'desktop'], ['документи', 'docs'], ['малюнки', 'pics'],
+    [BACKUP_COMPUTER.toLocaleLowerCase('uk'), 'disk-c'], ["мій комп'ютер", 'disk-c'],
+  ]);
   const MAX_IMG_SIDE = 1600; // великі фото зменшуємо, щоб не забивати пам'ять
   const TEXT_EXT = ['txt', 'csv', 'html', 'flow'];
   const IMG_EXT = ['png', 'jpg', 'jpeg'];
@@ -247,25 +251,42 @@
     } else {
       const entries = collect(id, '', []);
       if (!entries.length) { VOS.dialog.alert(tr('Папка «') + n.name + tr('» порожня — завантажувати нічого.'), { title: tr('Порожня папка'), icon: 'folder' }); return; }
-      downloadBlob(makeZip(entries), n.name + '.zip');
+      downloadBlob(makeZip(entries), safeName(n.name + '.zip'));
     }
     VOS.toast(tr('Завантажено на комп\'ютер: ') + n.name + (n.type === 'folder' ? '.zip' : ''), 'download');
     bus.emit('fs:export', { node: n });
   }
 
-  /** Резервна копія всіх робіт профілю: Робочий стіл, Документи, Малюнки. */
-  function exportAll() {
+  /** Резервна копія робіт профілю, за потреби разом із відкритими чернетками. */
+  function exportAll({ drafts = [], profile = VOS.session.profile } = {}) {
     const entries = [];
     for (const id of ['desktop', 'docs', 'pics']) {
       const f = fs.get(id);
       entries.push({ path: f.name + '/', data: null });
       collect(id, f.name + '/', entries);
     }
-    collect('root', fs.get('root').name + '/', entries, true);
-    const p = VOS.session.profile;
+    collect('disk-c', BACKUP_COMPUTER + '/', entries, true);
+    if (drafts.length) {
+      const prefix = tr('Чернетки') + '/';
+      const names = new Set();
+      entries.push({ path: prefix, data: null });
+      for (const draft of drafts) {
+        const original = safeName(draft.name);
+        const ext = fs.ext(original);
+        const suffix = ext ? '.' + ext : '';
+        const base = fs.baseName(original);
+        let name = original;
+        for (let number = 2; names.has(name.toLocaleLowerCase()); number++) {
+          const serial = ' (' + number + ')';
+          name = base.slice(0, 60 - serial.length - suffix.length) + serial + suffix;
+        }
+        names.add(name.toLocaleLowerCase());
+        entries.push({ path: prefix + name, data: fileBytes({ name, content: draft.content }) });
+      }
+    }
     const d = new Date();
     const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    downloadBlob(makeZip(entries), safeName(tr('Віконце — ') + p.name + ' — ' + stamp + '.zip'));
+    downloadBlob(makeZip(entries), safeName(tr('Віконце — ') + profile.name + ' — ' + stamp + '.zip'));
     VOS.toast(tr('Копію всіх робіт завантажено'), 'save');
     bus.emit('fs:export-all', {});
   }
@@ -374,8 +395,7 @@
       try {
         const bytes = new Uint8Array(await f.arrayBuffer());
         if (e === 'zip' && !keepArchive) {
-          // Архів розпаковуємо в папку з його назвою. Резервна копія Віконця (Робочий стіл/Документи/Малюнки)
-          // у «Моєму комп'ютері» відновлюється в системні папки.
+          // Звичайний архів розпаковуємо в окрему папку, а резервну копію Віконця — у відповідні системні папки.
           const entries = await readZip(bytes);
           const isBackup = restore && target === 'docs' && entries.length && entries.every((x) => BACKUP_ROOTS.has(x.path.split('/')[0].toLocaleLowerCase('uk')));
           const base = isBackup ? null : folderFor(target, safeName(fs.baseName(f.name)), created);

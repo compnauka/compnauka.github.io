@@ -14,6 +14,30 @@
     return { w: layer.clientWidth, h: layer.clientHeight };
   }
 
+  function placeWindow(win, { w, h }) {
+    const { x, y, step } = win.initialPlacement;
+    win.w = Math.min(win.w, Math.max(1, w - 20));
+    win.h = Math.min(win.h, Math.max(1, h - 20));
+    win.x = clamp(x ?? Math.max(10, Math.round((w - win.w) / 2) - 90 + step), 0, w - win.w);
+    win.y = clamp(y ?? Math.max(8, Math.round((h - win.h) / 2) - 50 + step), 0, h - win.h);
+    win.initialPlacement = null;
+  }
+
+  function fitFloating(win, { w, h }) {
+    win.w = Math.min(win.w, Math.max(win.minW, w - 8));
+    win.h = Math.min(win.h, Math.max(1, h - 8));
+    const visibleWidth = Math.min(80, win.w, w);
+    win.x = clamp(win.x, visibleWidth - win.w, w - visibleWidth);
+    win.y = clamp(win.y, 0, Math.max(0, h - 36));
+  }
+
+  function fitSnapped(win, { w, h }) {
+    win.y = 0;
+    win.h = h;
+    win.w = Math.round(w / 2);
+    win.x = win.snapped === 'left' ? 0 : w - win.w;
+  }
+
   function keepFrameLinks(doc, permits = (url) => url.origin === window.location.origin) {
     function allowed(link) {
       try {
@@ -64,28 +88,29 @@
       }, 0);
     });
 
-    const fitWindows = VOS.debounce(() => {
-      const { w, h } = deskRect();
+    function fitWindows() {
+      const desk = deskRect();
+      const compact = isCompact();
       for (const win of wins.values()) {
-        if (isCompact() && !win.maximized) maximize(win.id, true);
-        if (!win.maximized && !win.snapped) {
-          // Екран зменшився — вікно не може бути більшим за робочий стіл
-          win.w = Math.min(win.w, Math.max(win.minW, w - 8));
-          win.h = Math.min(win.h, Math.max(1, h - 8));
-          win.x = clamp(win.x, -win.w + 80, w - 80);
-          win.y = clamp(win.y, 0, Math.max(0, h - win.h));
-          apply(win);
-        } else if (win.snapped) {
-          snapTo(win, win.snapped, true);
+        if (!compact && desk.w && desk.h) {
+          if (win.initialPlacement) placeWindow(win, desk);
+          if (win.snapped) fitSnapped(win, desk);
+          else if (!win.maximized) fitFloating(win, desk);
         }
+        apply(win, compact);
       }
-    }, 120);
-    new ResizeObserver(fitWindows).observe(layer);
+    }
+    new ResizeObserver(VOS.debounce(fitWindows, 120)).observe(layer);
+    VOS.compactMQ.addEventListener?.('change', fitWindows);
   }
 
-  function apply(win) {
+  function apply(win, compact = isCompact()) {
+    // Компактне подання не змінює стан вікна на робочому столі.
+    const fillsDesktop = compact || win.maximized;
+    win.el.classList.toggle('maximized', fillsDesktop);
+    win.el.classList.toggle('snapped', !fillsDesktop && !!win.snapped);
     const s = win.el.style;
-    if (win.maximized) {
+    if (fillsDesktop) {
       s.left = s.top = '0px';
       s.width = '100%';
       s.height = '100%';
@@ -108,10 +133,9 @@
         return ex;
       }
     }
-    const { w: dw, h: dh } = deskRect();
+    const desk = deskRect();
+    const compact = isCompact();
     const id = VOS.uid('w');
-    const width = Math.min(opts.width || 640, dw - 20);
-    const height = Math.min(opts.height || 440, dh - 20);
     const step = 32 * (cascade++ % 6);
     const win = {
       id,
@@ -119,14 +143,15 @@
       singleton: opts.singleton || null,
       title: opts.title || tr('Вікно'),
       icon: opts.icon || 'window',
-      x: opts.x != null ? opts.x : Math.max(10, Math.round((dw - width) / 2) - 90 + step),
-      y: opts.y != null ? opts.y : Math.max(8, Math.round((dh - height) / 2) - 50 + step),
-      w: width,
-      h: height,
+      x: opts.x ?? 0,
+      y: opts.y ?? 0,
+      w: opts.width || 640,
+      h: opts.height || 440,
+      initialPlacement: { x: opts.x, y: opts.y, step },
       minW: opts.minWidth || 260,
       minH: opts.minHeight || 180,
       resizable: opts.resizable !== false,
-      maximized: false,
+      maximized: !!opts.maximized,
       minimized: false,
       snapped: null,
       beforeClose: opts.beforeClose || null,
@@ -135,8 +160,7 @@
       onFocus: opts.onFocus || null,
       onReopen: opts.onReopen || null,
     };
-    win.x = clamp(win.x, 0, Math.max(0, dw - width));
-    win.y = clamp(win.y, 0, Math.max(0, dh - height));
+    if (!compact && desk.w && desk.h) placeWindow(win, desk);
 
     const titleEl = el('span.win-title', win.title);
     const appDef = VOS.apps && VOS.apps.get(win.app);
@@ -218,8 +242,8 @@
 
     layer.append(node);
     wins.set(id, win);
-    apply(win);
-    if (opts.maximized || isCompact()) maximize(id, true);
+    apply(win, compact);
+    if (win.maximized) updateMaxBtn(win);
     node.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: 'ease-out' });
     focus(id);
     VOS.sound.play('open');
@@ -267,10 +291,18 @@
     if (!win || win.minimized) return;
     const r = win.el.getBoundingClientRect(), t = taskbarRect(id);
     win.minimized = true;
-    const done = () => { win.el.classList.add('minimized'); focusTop(); };
+    const done = () => {
+      win.minimizeAnimation = null;
+      win.el.classList.add('minimized');
+      focusTop();
+    };
     if (t) {
       const dx = t.left + t.width / 2 - (r.left + r.width / 2), dy = t.top - (r.top + r.height / 2);
-      win.el.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${dx}px,${dy}px) scale(.15)`, opacity: 0 }], { duration: 200, easing: 'ease-in' }).onfinish = done;
+      win.minimizeAnimation = win.el.animate(
+        [{ transform: 'none', opacity: 1 }, { transform: `translate(${dx}px,${dy}px) scale(.15)`, opacity: 0 }],
+        { duration: 200, easing: 'ease-in' },
+      );
+      win.minimizeAnimation.onfinish = done;
     } else done();
     bus.emit('win:minimize', { winId: id, app: win.app });
   }
@@ -279,8 +311,11 @@
     const win = wins.get(id);
     if (!win) return;
     if (win.minimized) {
+      win.minimizeAnimation?.cancel();
+      win.minimizeAnimation = null;
       win.minimized = false;
       win.el.classList.remove('minimized');
+      apply(win);
       const r = win.el.getBoundingClientRect(), t = taskbarRect(id);
       if (t) {
         const dx = t.left + t.width / 2 - (r.left + r.width / 2), dy = t.top - (r.top + r.height / 2);
@@ -293,8 +328,10 @@
     if ((win.maximized || win.snapped) && !isCompact()) {
       win.maximized = false;
       win.snapped = null;
-      win.el.classList.remove('maximized', 'snapped');
       if (win.prev) Object.assign(win, win.prev);
+      const desk = deskRect();
+      if (win.initialPlacement) placeWindow(win, desk);
+      fitFloating(win, desk);
       apply(win);
       updateMaxBtn(win);
       bus.emit('win:restore', { winId: id, app: win.app });
@@ -304,11 +341,9 @@
   function maximize(id, silent) {
     const win = wins.get(id);
     if (!win || win.maximized) return;
-    if (!win.snapped) win.prev = { x: win.x, y: win.y, w: win.w, h: win.h };
+    if (!win.snapped && !win.initialPlacement) win.prev = { x: win.x, y: win.y, w: win.w, h: win.h };
     win.snapped = null;
     win.maximized = true;
-    win.el.classList.remove('snapped');
-    win.el.classList.add('maximized');
     apply(win);
     updateMaxBtn(win);
     if (!silent) bus.emit('win:maximize', { winId: id, app: win.app });
@@ -349,20 +384,14 @@
     return true;
   }
 
-  function snapTo(win, side, silent) {
-    const { w, h } = deskRect();
+  function snapTo(win, side) {
     if (!win.snapped && !win.maximized) win.prev = { x: win.x, y: win.y, w: win.w, h: win.h };
     win.maximized = false;
-    win.el.classList.remove('maximized');
-    win.el.classList.add('snapped');
     win.snapped = side;
-    win.y = 0;
-    win.h = h;
-    win.w = Math.round(w / 2);
-    win.x = side === 'left' ? 0 : w - win.w;
+    fitSnapped(win, deskRect());
     apply(win);
     updateMaxBtn(win);
-    if (!silent) bus.emit('win:snap', { winId: win.id, app: win.app, side });
+    bus.emit('win:snap', { winId: win.id, app: win.app, side });
   }
 
   /* ---------- Перетягування ---------- */
@@ -376,6 +405,7 @@
     let ox = win.x, oy = win.y, moved = false, snap = null;
 
     const onMove = (ev) => {
+      if (isCompact()) { snap = null; showSnap(null); return; }
       const dx = ev.clientX - startX, dy = ev.clientY - startY;
       if (!moved && Math.hypot(dx, dy) < 4) return;
       if (!moved) {
@@ -387,8 +417,8 @@
           const ratio = (startX - dr.left - win.el.offsetLeft) / win.el.offsetWidth;
           win.maximized = false;
           win.snapped = null;
-          win.el.classList.remove('maximized', 'snapped');
           win.w = prev.w; win.h = prev.h;
+          fitFloating(win, deskRect());
           ox = startX - dr.left - win.w * ratio;
           oy = 0;
           updateMaxBtn(win);
@@ -408,7 +438,7 @@
       bar.removeEventListener('pointercancel', onUp);
       layer.classList.remove('wm-busy');
       showSnap(null);
-      if (!moved) return;
+      if (!moved || isCompact()) return;
       if (snap === 'top') maximize(win.id);
       else if (snap) snapTo(win, snap);
       else bus.emit('win:move', { winId: win.id, app: win.app });
@@ -433,8 +463,9 @@
     const sx = e.clientX, sy = e.clientY;
     const o = { x: win.x, y: win.y, w: win.w, h: win.h };
     layer.classList.add('wm-busy');
-    if (win.snapped) { win.snapped = null; win.el.classList.remove('snapped'); updateMaxBtn(win); }
+    if (win.snapped) { win.snapped = null; apply(win); updateMaxBtn(win); }
     const onMove = (ev) => {
+      if (isCompact()) return;
       const dx = ev.clientX - sx, dy = ev.clientY - sy;
       const { w: dw, h: dh } = deskRect();
       if (dir.includes('e')) win.w = clamp(o.w + dx, win.minW, dw - o.x);

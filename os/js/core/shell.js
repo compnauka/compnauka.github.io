@@ -22,6 +22,10 @@
   };
 
   let deskIcons, taskList, startMenu, startBtn, clockBtn, calendarEl = null;
+  const compactDesktop = matchMedia('(max-width: 700px), (max-height: 480px), (pointer: coarse) and (max-width: 1440px)');
+  const desktopLayouts = [
+    ['free', tr('Довільно')], ['grid', tr('За сіткою')], ['auto', tr('Автоматично')],
+  ];
 
   /* ---------- Сповіщення ---------- */
   function toast(msg, icon = 'info', ms = 3200) {
@@ -44,6 +48,115 @@
   }
 
   /* ---------- Робочий стіл ---------- */
+  const desktopLayout = () => compactDesktop.matches ? 'auto' : settings.get('desktopLayout');
+  const overlaps = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  const iconRect = (item) => ({ x: item.offsetLeft, y: item.offsetTop, w: item.offsetWidth, h: item.offsetHeight });
+  const snap = (value, origin, step) => origin + Math.round((value - origin) / step) * step;
+
+  function desktopGrid() {
+    const style = getComputedStyle(deskIcons);
+    return {
+      left: parseFloat(style.paddingLeft), top: parseFloat(style.paddingTop),
+      right: deskIcons.clientWidth - parseFloat(style.paddingRight),
+      bottom: deskIcons.clientHeight - parseFloat(style.paddingBottom),
+      stepX: parseFloat(style.getPropertyValue('--cell-w')) + parseFloat(style.columnGap),
+      stepY: parseFloat(style.getPropertyValue('--cell-h')) + parseFloat(style.rowGap),
+    };
+  }
+
+  function layoutDesktopIcons() {
+    const items = [...deskIcons.querySelectorAll(':scope > .item')];
+    items.forEach((item) => {
+      item.style.removeProperty('--desk-x');
+      item.style.removeProperty('--desk-y');
+    });
+    const mode = desktopLayout();
+    if (mode === 'auto' || !items.length || !deskIcons.clientWidth) return;
+    const grid = desktopGrid();
+    const actions = deskIcons.querySelector('.bg-actions');
+    const occupied = actions ? [iconRect(actions)] : [];
+    const icons = items.map((item) => ({ item, home: iconRect(item), saved: fs.get(item.dataset.id)?.desktopPosition }));
+    const placements = [];
+    const place = (entry, rect) => {
+      if (rect.x < grid.left || rect.y < grid.top || rect.x + rect.w > grid.right || rect.y + rect.h > grid.bottom
+          || occupied.some((other) => overlaps(rect, other))) return false;
+      occupied.push(rect);
+      placements.push([entry, rect]);
+      return true;
+    };
+    const unplaced = icons.filter((entry) => {
+      const { home, saved } = entry;
+      if (!Number.isFinite(saved?.x) || !Number.isFinite(saved?.y)) return true;
+      const x = mode === 'grid' ? snap(saved.x, grid.left, grid.stepX) : saved.x;
+      const y = mode === 'grid' ? snap(saved.y, grid.top, grid.stepY) : saved.y;
+      return !place(entry, { ...home, x, y });
+    });
+    for (const entry of unplaced) {
+      const { home } = entry;
+      if (place(entry, home)) continue;
+      let found = false;
+      for (let x = grid.left; x + home.w <= grid.right && !found; x += grid.stepX) {
+        for (let y = grid.top; y + home.h <= grid.bottom && !found; y += grid.stepY) {
+          found = place(entry, { ...home, x, y });
+        }
+      }
+      if (!found) return;
+    }
+    for (const [{ item, home }, { x, y }] of placements) {
+      item.style.setProperty('--desk-x', (x - home.x) + 'px');
+      item.style.setProperty('--desk-y', (y - home.y) + 'px');
+    }
+  }
+
+  function repositionDesktopIcons(ids, dx, dy) {
+    const mode = desktopLayout();
+    if (mode === 'auto') return;
+    const grid = desktopGrid();
+    const items = [...deskIcons.querySelectorAll(':scope > .item, :scope > .bg-actions')];
+    const selected = new Set(ids);
+    const moving = [];
+    const occupied = [];
+    for (const item of items) {
+      const id = item.dataset.id;
+      const rect = iconRect(item);
+      if (selected.has(id)) moving.push({ id, ...rect });
+      else occupied.push(rect);
+    }
+    if (!moving.length) return;
+    const left = grid.left - Math.min(...moving.map(({ x }) => x));
+    const top = grid.top - Math.min(...moving.map(({ y }) => y));
+    const right = grid.right - Math.max(...moving.map(({ x, w }) => x + w));
+    const bottom = grid.bottom - Math.max(...moving.map(({ y, h }) => y + h));
+    const unitX = mode === 'grid' ? grid.stepX : 1;
+    const unitY = mode === 'grid' ? grid.stepY : 1;
+    const minX = Math.ceil(left / unitX), maxX = Math.floor(right / unitX);
+    const minY = Math.ceil(top / unitY), maxY = Math.floor(bottom / unitY);
+    if (minX > maxX || minY > maxY) return;
+    const xOffset = VOS.clamp(Math.round(dx / unitX), minX, maxX) * unitX;
+    const yOffset = VOS.clamp(Math.round(dy / unitY), minY, maxY) * unitY;
+    if (!xOffset && !yOffset) return;
+    const positions = moving.map((icon) => ({ ...icon, x: icon.x + xOffset, y: icon.y + yOffset }));
+    if (positions.some((rect) => occupied.some((other) => overlaps(rect, other)))) {
+      toast(tr('Тут уже є значок. Вибери вільне місце.'), 'info');
+      return;
+    }
+    fs.positionDesktop(positions);
+  }
+
+  function desktopViewMenu() {
+    const option = (key, value, label) => {
+      const checked = settings.get(key) === value;
+      return { label, icon: checked ? 'check' : null, checked, action: () => settings.set(key, value) };
+    };
+    return { label: tr('Вигляд'), icon: 'list', submenu: [
+      option('iconSize', 's', tr('Малі значки')),
+      option('iconSize', 'm', tr('Середні значки')),
+      option('iconSize', 'l', tr('Великі значки')),
+      { sep: true },
+      ...desktopLayouts.map(([value, label]) => option('desktopLayout', value, label)),
+    ] };
+  }
+
   function renderDesktop() {
     const selection = VOS.ui.selectedIds(deskIcons);
     const focus = !!document.activeElement?.closest('.item') && deskIcons.contains(document.activeElement);
@@ -51,6 +164,7 @@
     deskIcons.innerHTML = '';
     fs.children('desktop').forEach((n) => deskIcons.append(VOS.ui.renderItem(n)));
     if (actions) deskIcons.append(actions);
+    layoutDesktopIcons();
     const selected = selection.filter((id) => fs.get(id)?.parent === 'desktop');
     VOS.ui.selectItems(deskIcons, selected, { focus, announce: false });
     if (focus && !selected.length) deskIcons.focus();
@@ -58,8 +172,10 @@
 
   /* ---------- Панель задач ---------- */
   function addTask(win) {
-    const b = el('button.task-btn', { type: 'button', title: win.title, dataset: { win: win.id, app: win.app, hint: 'task-' + win.app } },
-      el('span.task-ico', { style: { color: (VOS.apps.get(win.app) || {}).color || '' } }, VOS.ico(win.icon)), el('span.task-title', win.title));
+    const b = el('button.task-btn', { type: 'button', title: win.title, 'aria-label': win.title, dataset: { win: win.id, app: win.app, hint: 'task-' + win.app } },
+      el('span.task-ico', { style: { '--task-icon-color': VOS.apps.get(win.app)?.color || '' } }, VOS.ico(win.icon)), el('span.task-title', win.title));
+    b.classList.toggle('active', VOS.wm.activeId() === win.id);
+    b.classList.toggle('min', win.minimized);
     b.addEventListener('click', () => {
       const w = VOS.wm.get(win.id);
       if (!w) return;
@@ -86,14 +202,30 @@
 
   function taskBtn(id) { return taskList.querySelector('[data-win="' + id + '"]'); }
 
+  function highlightTask(winId) {
+    taskList.querySelectorAll('.task-btn').forEach((b) => b.classList.toggle('active', b.dataset.win === winId));
+  }
+
   function bindTaskbar() {
     bus.on('win:open', ({ winId }) => addTask(VOS.wm.get(winId)));
     bus.on('win:close', ({ winId }) => { const b = taskBtn(winId); if (b) b.remove(); });
-    bus.on('win:title', ({ winId, title }) => { const b = taskBtn(winId); if (b) { b.title = title; b.querySelector('.task-title').textContent = title; } });
-    bus.on('win:focus', ({ winId }) => taskList.querySelectorAll('.task-btn').forEach((b) => b.classList.toggle('active', b.dataset.win === winId)));
+    bus.on('win:title', ({ winId, title }) => {
+      const b = taskBtn(winId);
+      if (!b) return;
+      b.title = title;
+      b.setAttribute('aria-label', title);
+      b.querySelector('.task-title').textContent = title;
+    });
+    bus.on('win:focus', ({ winId }) => highlightTask(winId));
     bus.on('win:icon', ({ winId, icon }) => { const b = taskBtn(winId); if (b) b.querySelector('.task-ico').replaceChildren(VOS.ico(icon)); });
-    bus.on('win:minimize', ({ winId }) => { const b = taskBtn(winId); if (b) b.classList.add('min'); });
-    bus.on('win:unminimize', ({ winId }) => { const b = taskBtn(winId); if (b) b.classList.remove('min'); });
+    bus.on('win:minimize', ({ winId }) => {
+      taskBtn(winId)?.classList.add('min');
+      highlightTask(VOS.wm.activeId());
+    });
+    bus.on('win:unminimize', ({ winId }) => {
+      taskBtn(winId)?.classList.remove('min');
+      highlightTask(VOS.wm.activeId());
+    });
 
     $('#show-desktop').addEventListener('click', () => {
       closeStart();
@@ -117,27 +249,36 @@
     const today = new Date();
     let y = today.getFullYear(), m = today.getMonth();
     calendarEl = el('div.calendar.popup', { role: 'dialog', 'aria-label': tr('Календар') });
-    const render = () => {
-      calendarEl.innerHTML = '';
-      const head = el('div.cal-head',
-        el('button.btn-icon', { type: 'button', 'aria-label': tr('Попередній місяць'), on: { click: () => { if (--m < 0) { m = 11; y--; } render(); } } }, VOS.icon('chevron-left')),
-        el('strong', MONTHS[m] + ' ' + y),
-        el('button.btn-icon', { type: 'button', 'aria-label': tr('Наступний місяць'), on: { click: () => { if (++m > 11) { m = 0; y++; } render(); } } }, VOS.icon('chevron-right')));
-      const grid = el('div.cal-grid');
-      [tr('Пн'), tr('Вт'), tr('Ср'), tr('Чт'), tr('Пт'), tr('Сб'), tr('Нд')].forEach((d, i) => grid.append(el('div.cal-dow' + (i > 4 ? '.we' : ''), d)));
+    const monthLabel = el('strong', { 'aria-live': 'polite' });
+    const grid = el('div.cal-grid');
+    const weekdays = [tr('Пн'), tr('Вт'), tr('Ср'), tr('Чт'), tr('Пт'), tr('Сб'), tr('Нд')]
+      .map((d, i) => el('div.cal-dow' + (i > 4 ? '.we' : ''), d));
+    function renderMonth() {
+      monthLabel.textContent = MONTHS[m] + ' ' + y;
       const first = (new Date(y, m, 1).getDay() + 6) % 7;
       const days = new Date(y, m + 1, 0).getDate();
-      for (let i = 0; i < first; i++) grid.append(el('div'));
-      for (let d = 1; d <= days; d++) {
+      const cells = Array.from({ length: 6 * 7 }, (_, i) => {
+        const d = i - first + 1;
+        if (d < 1 || d > days) return el('div.cal-day', { 'aria-hidden': 'true' }, '\u00a0');
         const isToday = d === today.getDate() && m === today.getMonth() && y === today.getFullYear();
-        const dow = (first + d - 1) % 7;
-        grid.append(el('div.cal-day' + (isToday ? '.today' : '') + (dow > 4 ? '.we' : ''), String(d)));
-      }
-      calendarEl.append(
-        el('div.cal-big', today.toLocaleDateString(locale, { weekday: 'long' }), el('br'), el('b', today.toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }))),
-        head, grid);
-    };
-    render();
+        return el('div.cal-day' + (isToday ? '.today' : '') + (i % 7 > 4 ? '.we' : ''), String(d));
+      });
+      grid.replaceChildren(...weekdays, ...cells);
+    }
+    function changeMonth(offset) {
+      m += offset;
+      if (m < 0) { m = 11; y--; }
+      if (m > 11) { m = 0; y++; }
+      renderMonth();
+    }
+    const head = el('div.cal-head',
+      el('button.btn-icon', { type: 'button', 'aria-label': tr('Попередній місяць'), on: { click: () => changeMonth(-1) } }, VOS.icon('chevron-left')),
+      monthLabel,
+      el('button.btn-icon', { type: 'button', 'aria-label': tr('Наступний місяць'), on: { click: () => changeMonth(1) } }, VOS.icon('chevron-right')));
+    calendarEl.append(
+      el('div.cal-big', today.toLocaleDateString(locale, { weekday: 'long' }), el('br'), el('b', today.toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }))),
+      head, grid);
+    renderMonth();
     document.body.append(calendarEl);
     bus.emit('calendar:open', {});
     setTimeout(() => document.addEventListener('pointerdown', function off(e) {
@@ -185,7 +326,7 @@
   }
 
   const opText = (op) => (op === 'cut' ? tr('Вирізано') : tr('Скопійовано'));
-  const pocketNodes = (clip) => (clip?.ids || []).map((id) => fs.get(id)).filter((node) => node && !fs.isInTrash(node.id));
+  const pocketNodes = (clip) => (clip?.ids || []).map((id) => fs.get(id)).filter((node) => node && (!fs.isInTrash(node.id) || (clip.op === 'cut' && node.parent === 'trash')));
   const pocketLabel = (nodes) => nodes.length > 1 ? tr('Об’єктів: ') + nodes.length : nodes[0]?.name;
 
   /** Оновлює вигляд кишені. animate=true — коли щойно скопіювали щось нове. */
@@ -281,7 +422,7 @@
   }
 
   /* ---------- Меню програм (у Windows — «Пуск») ---------- */
-  const PINNED = ['explorer', 'notepad', 'paint', 'calculator', 'photos', 'missions', 'drukaryk', 'penslyk', 'settings', 'xray'];
+  const QUICK_APPS = ['explorer', 'notepad', 'paint', 'calculator', 'browser', 'missions'];
 
   function appButton(a, cls = 'start-app') {
     return el('button.' + cls, { type: 'button', dataset: { app: a.id, hint: 'start-' + a.id }, title: a.desc || a.name, on: { click: () => { closeStart(); VOS.apps.launch(a.id); } } },
@@ -298,7 +439,7 @@
         startBtn.focus();
         toast(tr('Ярлик «') + fs.label(link) + tr('» на робочому столі.'), 'link');
       } },
-    }, VOS.icon('link'), el('span', tr('Ярлик')));
+    }, VOS.icon('link'));
     return el('div.start-app-row', appButton(app), shortcut);
   }
 
@@ -311,30 +452,38 @@
     const renderHome = () => {
       body.innerHTML = '';
       const pinned = el('div.start-pinned');
-      PINNED.map(VOS.apps.get).filter(Boolean).forEach((a) => pinned.append(appButton(a, 'start-tile')));
-      body.append(el('h3.start-h', tr('Закріплені')), pinned, el('h3.start-h', tr('Усі програми')));
+      QUICK_APPS.map(VOS.apps.get).filter(Boolean).forEach((a) => pinned.append(appButton(a, 'start-tile')));
+      const groups = el('div.start-groups');
+      body.append(el('h3.start-h', tr('Швидкий доступ')), pinned, el('h3.start-h', tr('Усі програми')), groups);
       VOS.apps.CATEGORIES.forEach((c) => {
         const apps = VOS.apps.list(c.id);
         if (!apps.length) return;
-        const det = el('details.start-cat', { open: c.id === 'write' }, el('summary', c.name, el('span.cnt', String(apps.length))));
-        apps.forEach((a) => det.append(appRow(a)));
-        body.append(det);
+        const summary = el('summary', el('span.start-cat-icon', VOS.icon(c.icon)),
+          el('span.start-cat-name', c.name), VOS.icon('chevron-right', undefined, 'start-cat-arrow'));
+        groups.append(el('details.start-cat', { name: 'start-groups' }, summary, el('div.start-group-apps', apps.map(appRow))));
       });
+      body.scrollTop = 0;
     };
     const renderSearch = (q) => {
       body.innerHTML = '';
-      const low = q.toLocaleLowerCase('uk');
-      const res = VOS.apps.list().filter((a) => (a.name + ' ' + a.sourceName + ' ' + (a.desc || '')).toLocaleLowerCase('uk').includes(low));
+      const words = q.toLocaleLowerCase(locale).split(/\s+/);
+      const res = VOS.apps.list().filter((app) => {
+        const category = VOS.apps.CATEGORIES.find((group) => group.id === app.category);
+        const text = [app.name, app.sourceName, app.desc, category?.name].join(' ').toLocaleLowerCase(locale);
+        return words.every((word) => text.includes(word));
+      });
       body.append(el('h3.start-h', tr('Знайдено: ') + res.length));
       if (!res.length) body.append(el('p.start-empty', tr('Нічого не знайдено. Спробуй інше слово.')));
       res.forEach((a) => body.append(appRow(a)));
+      body.scrollTop = 0;
     };
-    search.addEventListener('input', VOS.debounce(() => {
+    search.addEventListener('input', () => {
       const q = search.value.trim();
       if (q) { renderSearch(q); bus.emit('start:search', { q }); } else renderHome();
-    }, 150));
+    });
     search.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
         const first = body.querySelector('.start-app, .start-tile');
         if (first) first.click();
       }
@@ -347,13 +496,13 @@
       VOS.ui.menu(r.left, r.top - 150, [
         { label: tr('Вимкнути'), icon: 'power', hint: 'power-off', action: () => VOS.session.powerOff() },
         { label: tr('Перезавантажити'), icon: 'refresh', action: () => VOS.session.restart() },
-        { label: tr('Завершити сеанс'), icon: 'users', action: () => VOS.session.switchUser() },
+        { label: tr('Завершити урок'), icon: 'users', action: () => VOS.session.finishLesson() },
         ...VOS.explain.sepAndItem(() => ({ ...VOS.explain.kind('power') })),
       ], { target: 'power' });
       e.stopPropagation();
     });
     startMenu.append(
-      el('div.start-top', el('span.start-avatar', VOS.icons.avatar(p.avatar)), el('div.start-user', el('b', p.name), el('small', tr('Учень'))), powerBtn),
+      el('div.start-top', el('span.start-avatar', VOS.icons.avatar(p.avatar)), el('div.start-user', el('b', p.name)), powerBtn),
       el('label.start-search-wrap', VOS.icon('search'), search),
       body,
       el('div.start-bottom',
@@ -387,8 +536,9 @@
 
     VOS.ui.bindItems(deskIcons, {
       folder: () => 'desktop',
+      reposition: repositionDesktopIcons,
       extraBgMenu: () => [
-        { sep: true },
+        desktopViewMenu(),
         { label: tr('Змінити шпалери…'), icon: 'palette', hint: 'bg-wallpaper', action: () => VOS.apps.launch('settings', { page: 'look' }) },
         { label: tr('Налаштування'), icon: 'settings', action: () => VOS.apps.launch('settings') },
       ],
@@ -398,8 +548,13 @@
       if (reset || parents.includes('desktop') || parents.includes('trash')) renderDesktop();
     });
     bus.on('clipboard:change', renderDesktop);
-    bus.on('settings:change', applyLook);
+    bus.on('settings:change', ({ key }) => {
+      applyLook();
+      if (key === 'iconSize' || key === 'desktopLayout') layoutDesktopIcons();
+    });
     bus.on('settings:showExt', renderDesktop);
+    new ResizeObserver(layoutDesktopIcons).observe(deskIcons);
+    compactDesktop.addEventListener('change', layoutDesktopIcons);
     initPocket();
 
     startBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleStart(); });
@@ -440,6 +595,6 @@
     taskList.innerHTML = '';
   }
 
-  VOS.shell = { init, start, renderDesktop, applyLook, openStart, closeStart, toast, WALLPAPERS };
+  VOS.shell = { init, start, renderDesktop, applyLook, openStart, closeStart, toast, WALLPAPERS, desktopLayouts };
   VOS.toast = toast;
 })();

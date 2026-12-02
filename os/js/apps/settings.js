@@ -55,6 +55,9 @@
     return [
       el('h2', tr('Розмір значків')),
       seg([['s', tr('Маленькі')], ['m', tr('Середні')], ['l', tr('Великі')]], settings.get('iconSize'), (v) => settings.set('iconSize', v), 'icons'),
+      el('h2', tr('Розташування значків на Робочому столі')),
+      seg(VOS.shell.desktopLayouts, settings.get('desktopLayout'), (v) => settings.set('desktopLayout', v), 'desktop-layout'),
+      el('p.set-note', tr('Довільно — став значки у вільне місце. За сіткою — значки вирівнюються по рядах. Автоматично — система розкладає їх сама. У компактному режимі діє автоматичне розташування.')),
       toggle(tr('Показувати тип файлу (.txt, .png)'), 'showExt', tr('Маленька позначка на значку показує, яка програма відкриває файл')),
       el('h2', tr('Як відкривати файли й папки')),
       seg([[false, tr('Подвійним клацанням')], [true, tr('Одним клацанням')]], settings.get('singleClick'), (v) => settings.set('singleClick', v)),

@@ -95,10 +95,13 @@
 
   /* ---------- Буфер обміну ---------- */
   let clipboard = null;
-  const canClipboard = (id) => fs.get(id) && !fs.isProtected(id) && !fs.isInTrash(id);
+  const canClipboard = (id, op) => {
+    const node = fs.get(id);
+    return !!node && !fs.isProtected(id) && (!fs.isInTrash(id) || (op === 'cut' && node.parent === 'trash'));
+  };
   function setClipboard(op, selection) {
     const ids = Array.isArray(selection) ? selection : [selection];
-    if (!ids.length || !ids.every(canClipboard)) return;
+    if (!ids.length || !ids.every((id) => canClipboard(id, op))) return;
     const id = ids[ids.length - 1];
     clipboard = { op, id, ids: [...ids] };
     bus.emit('clipboard:change', { op, id });
@@ -113,7 +116,7 @@
   function paste(folder) {
     if (!clipboard) return null;
     const clip = clipboard;
-    const ids = clip.ids.filter(canClipboard);
+    const ids = clip.ids.filter((id) => canClipboard(id, clip.op));
     if (!ids.length) { clearClipboard(); return null; }
     if (fs.get(folder)?.type !== 'folder' || folder === 'root' || folder === 'trash' || fs.isInTrash(folder)) return null;
     if (ids.some((id) => id === folder || fs.isDescendant(folder, id))) {
@@ -121,6 +124,7 @@
       return null;
     }
     const pasted = [];
+    if (clip.op === 'cut' && ids.length > 1) fs.beginUndoGroup();
     try {
       for (const id of ids) {
         const node = clip.op === 'copy' ? fs.copy(id, folder) : fs.move(id, folder);
@@ -128,6 +132,8 @@
       }
     } catch (e) {
       VOS.dialog.error(e.message);
+    } finally {
+      if (clip.op === 'cut' && ids.length > 1) fs.endUndoGroup();
     }
     if (clip.op === 'cut' && clipboard === clip && pasted.length) {
       const moved = new Set(pasted.map((node) => node.id));
@@ -163,6 +169,11 @@
     }
   }
 
+  function undo() {
+    try { fs.undo(); } catch (e) { VOS.dialog.error(e.message); }
+  }
+  const undoItem = () => ({ label: fs.undoLabel(), icon: 'restore', disabled: !fs.canUndo, action: undo });
+
   async function deleteSelection(ids) {
     if (ids.length === 1) return askDelete(ids[0]);
     if (!ids.length || ids.some((id) => !fs.get(id) || fs.isProtected(id))) return;
@@ -175,6 +186,7 @@
       });
       if (!yes || training()) return;
     }
+    if (!inTrash) fs.beginUndoGroup();
     try {
       for (const id of ids) {
         if (!fs.get(id) || fs.isInTrash(id) !== inTrash) continue;
@@ -183,6 +195,8 @@
       }
     } catch (e) {
       VOS.dialog.error(e.message);
+    } finally {
+      if (!inTrash) fs.endUndoGroup();
     }
   }
 
@@ -240,11 +254,31 @@
     bus.emit('ui:rename-start', { node: n });
   }
 
+  function blankPicture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 800;
+    canvas.height = 520;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png');
+  }
+
+  const CREATE_ITEMS = {
+    folder: { label: tr('Папку'), icon: 'folder', hint: 'create-folder', name: tr('Нова папка') },
+    txt: { label: EXT_TYPES.txt, icon: 'file-text', hint: 'create-txt', name: tr('Новий документ.txt') },
+    png: { label: EXT_TYPES.png, icon: 'image', name: tr('Новий малюнок.png'), content: blankPicture },
+    flow: { label: EXT_TYPES.flow, icon: 'layout', name: tr('Нова блок-схема.flow'), content: () => JSON.stringify({ version: 1, blocks: [], links: [] }) },
+    csv: { label: EXT_TYPES.csv, icon: 'table', name: tr('Нова таблиця.csv'), content: () => ',\r\n,' },
+  };
+
   async function createIn(container, folder, kind) {
+    const item = CREATE_ITEMS[kind];
+    if (!item) return;
     try {
-      let n;
-      if (kind === 'folder') n = fs.createFolder(folder, tr('Нова папка'));
-      else if (kind === 'txt') n = fs.createFile(folder, tr('Новий документ.txt'), '');
+      const n = kind === 'folder'
+        ? fs.createFolder(folder, item.name)
+        : fs.createFile(folder, item.name, item.content?.() ?? '');
       if (n) setTimeout(() => { select(container, n.id); startRename(container, n.id); }, 30);
     } catch (e) {
       VOS.dialog.error(e.message);
@@ -253,23 +287,51 @@
 
   /* ---------- Контекстне меню ---------- */
   let menuEl = null;
+  let menuAnchor = null;
   function closeMenu() {
     if (menuEl) { menuEl.remove(); menuEl = null; }
+    menuAnchor?.setAttribute('aria-expanded', 'false');
+    menuAnchor = null;
     document.removeEventListener('pointerdown', outside, true);
   }
-  function outside(e) { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }
+  function outside(e) {
+    if (menuEl && !menuEl.contains(e.target) && !menuAnchor?.contains(e.target)) closeMenu();
+  }
 
-  /** items: [{label, icon, action, disabled, danger, bold, sep, submenu, hint}] */
-  function menu(x, y, items, eventData = {}) {
+  function menubar(menus) {
+    return el('div.menubar', { role: 'group', 'aria-label': tr('Меню програми') },
+      menus.map((definition) => {
+        const button = el('button.menubar-btn', {
+          type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+          dataset: definition.hint ? { hint: definition.hint } : {},
+        }, definition.label);
+        button.addEventListener('click', () => {
+          if (menuAnchor === button) { closeMenu(); return; }
+          const rect = button.getBoundingClientRect();
+          const items = typeof definition.items === 'function' ? definition.items() : definition.items;
+          menu(rect.left, rect.bottom + 2, items, {}, button);
+        });
+        return button;
+      }));
+  }
+
+  /** items: [{label, icon, action, disabled, danger, bold, sep, submenu, hint, shortcut}] */
+  function menu(x, y, items, eventData = {}, anchor = null) {
     closeMenu();
+    menuAnchor = anchor;
+    menuAnchor?.setAttribute('aria-expanded', 'true');
     const build = (list) => {
       const m = el('div.ctx-menu', { role: 'menu' });
       list.forEach((it) => {
         if (!it) return;
         if (it.sep) { m.append(el('div.ctx-sep')); return; }
         const b = el('button.ctx-item' + (it.danger ? '.danger' : '') + (it.bold ? '.bold' : ''), {
-          type: 'button', role: 'menuitem', disabled: !!it.disabled, dataset: it.hint ? { hint: it.hint } : {},
-        }, el('span.ctx-ico', it.icon ? VOS.ico(it.icon) : ''), el('span.ctx-label', it.label), it.submenu ? el('span.ctx-arrow', VOS.icon('chevron-right')) : null);
+          type: 'button', role: it.checked === undefined ? 'menuitem' : 'menuitemradio',
+          'aria-checked': it.checked === undefined ? null : String(it.checked),
+          disabled: !!it.disabled, dataset: it.hint ? { hint: it.hint } : {},
+        }, el('span.ctx-ico', it.icon ? VOS.ico(it.icon) : ''), el('span.ctx-label', it.label),
+        it.shortcut ? el('span.ctx-shortcut', { 'aria-hidden': 'true' }, it.shortcut) : null,
+        it.submenu ? el('span.ctx-arrow', VOS.icon('chevron-right')) : null);
         if (it.submenu) {
           const sub = build(it.submenu);
           sub.classList.add('ctx-sub');
@@ -289,7 +351,12 @@
           wrap.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') setOpen(false); });
           m.append(wrap);
         } else {
-          b.addEventListener('click', () => { closeMenu(); if (it.action) it.action(); });
+          b.addEventListener('click', () => {
+            const opener = menuAnchor;
+            closeMenu();
+            opener?.focus({ preventScroll: true });
+            it.action?.();
+          });
           m.append(b);
         }
       });
@@ -297,6 +364,7 @@
     };
     menuEl = build(items);
     menuEl.classList.add('ctx-root');
+    if (anchor) menuEl.classList.add('ctx-app-menu');
     document.body.append(menuEl);
     // Розміри беремо з offsetWidth/Height: getBoundingClientRect бреше, поки триває анімація появи (scale)
     function fit(wrap) {
@@ -304,6 +372,7 @@
       // Меню не лізе під панель задач, якщо його відкрито над нею
       const tbTop = document.getElementById('taskbar')?.getBoundingClientRect().top || window.innerHeight;
       const vw = window.innerWidth, vh = y < tbTop ? tbTop : window.innerHeight;
+      if (anchor || VOS.isCompact()) menuEl.style.maxHeight = (vh - 8) + 'px';
       const w = menuEl.offsetWidth, h = menuEl.offsetHeight;
       menuEl.style.left = Math.max(4, Math.min(x, vw - w - 4)) + 'px';
       menuEl.style.top = Math.max(4, Math.min(y, vh - h - 4)) + 'px';
@@ -318,15 +387,34 @@
       }
     }
     fit();
-    setTimeout(() => document.addEventListener('pointerdown', outside, true), 0);
+    document.addEventListener('pointerdown', outside, true);
     const first = menuEl.querySelector('.ctx-item:not([disabled])');
     if (first) first.focus({ preventScroll: true });
     bus.emit('ui:menu', eventData);
   }
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuEl) closeMenu(); });
+  document.addEventListener('keydown', (e) => {
+    if (!menuEl) return;
+    if (e.key === 'Escape' || (e.key === 'Tab' && menuAnchor)) {
+      const opener = menuAnchor;
+      closeMenu();
+      opener?.focus({ preventScroll: true });
+      return;
+    }
+    if (!menuAnchor || !menuEl.contains(e.target) || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const items = [...menuEl.querySelectorAll('.ctx-item:not(:disabled)')].filter((item) => item.getClientRects().length);
+    if (!items.length) return;
+    e.preventDefault();
+    const current = items.indexOf(e.target);
+    if (e.key === 'Home') items[0].focus();
+    else if (e.key === 'End') items.at(-1).focus();
+    else {
+      const next = current + (e.key === 'ArrowDown' ? 1 : -1);
+      items[(next + items.length) % items.length].focus();
+    }
+  });
   window.addEventListener('resize', closeMenu);
 
-  function itemMenu(container, id, x, y) {
+  function itemMenu(container, id, x, y, open = VOS.apps.openNode) {
     const n = fs.get(id);
     if (!n) return;
     const eventData = { target: 'item', id };
@@ -334,7 +422,7 @@
     const prot = fs.isProtected(id);
     if (n.id === 'link-trash') {
       return menu(x, y, [
-        { label: tr('Відкрити'), icon: 'folder-open', bold: true, action: () => VOS.apps.openNode(id) },
+        { label: tr('Відкрити'), icon: 'folder-open', bold: true, action: () => open(id) },
         { label: tr('Очистити кошик'), icon: 'trash-x', danger: true, hint: 'empty-trash', action: askEmptyTrash, disabled: !fs.children('trash').length },
         ...VOS.explain.sepAndItem(() => VOS.explain.forNode(fs.get(id))),
       ], eventData);
@@ -342,6 +430,7 @@
     if (inTrash) {
       return menu(x, y, [
         { label: tr('Відновити'), icon: 'restore', bold: true, hint: 'restore', action: () => { try { fs.restore(id); } catch (e) { VOS.dialog.error(e.message); } } },
+        { label: tr('Вирізати'), icon: 'scissors', hint: 'cut', disabled: !canClipboard(id, 'cut'), action: () => setClipboard('cut', id) },
         { label: tr('Видалити назавжди'), icon: 'x', danger: true, hint: 'delete-forever', action: () => askDelete(id) },
         { sep: true },
         { label: tr('Властивості'), icon: 'info', action: () => VOS.dialog.properties(id) },
@@ -349,7 +438,7 @@
       ], eventData);
     }
     menu(x, y, [
-      { label: tr('Відкрити'), icon: 'folder-open', bold: true, action: () => VOS.apps.openNode(id) },
+      { label: tr('Відкрити'), icon: 'folder-open', bold: true, action: () => open(id) },
       n.type === 'file' && fs.ext(n.name) === 'zip' ? { label: tr('Розпакувати'), icon: 'archive', hint: 'extract-zip', action: () => VOS.transfer.extractZip(id) } : null,
       n.type !== 'link' && !prot ? { label: tr('Створити ярлик на столі'), icon: 'link', hint: 'create-shortcut', action: () => {
         try {
@@ -361,6 +450,7 @@
       { label: tr('Вирізати'), icon: 'scissors', hint: 'cut', disabled: prot, action: () => setClipboard('cut', id) },
       { label: tr('Копіювати'), icon: 'copy', hint: 'copy', disabled: fs.isSpecialFolder(id) || n.system, action: () => setClipboard('copy', id) },
       n.type === 'folder' ? { label: tr('Вставити сюди'), icon: 'clipboard', disabled: !clipboard, action: () => paste(id) } : null,
+      n.type === 'folder' ? undoItem() : null,
       { sep: true },
       { label: tr('Перейменувати'), icon: 'pencil', hint: 'rename', disabled: fs.isSpecialFolder(id) || n.system, action: () => startRename(container, id) },
       { label: tr('Видалити'), icon: 'trash', hint: 'delete', danger: true, disabled: prot, action: () => askDelete(id) },
@@ -375,15 +465,16 @@
   function selectionMenu(ids, x, y) {
     const inTrash = fs.isInTrash(ids[0]);
     const canEdit = !ids.some((id) => fs.isProtected(id));
-    const canTransfer = ids.every(canClipboard);
+    const canCut = ids.every((id) => canClipboard(id, 'cut'));
+    const canCopy = ids.every((id) => canClipboard(id, 'copy'));
     const restore = () => {
       try { ids.forEach((id) => fs.restore(id)); }
       catch (error) { VOS.dialog.error(error.message); }
     };
     menu(x, y, [
       inTrash ? { label: tr('Відновити'), icon: 'restore', action: restore, disabled: ids.some((id) => fs.get(id)?.parent !== 'trash') } : null,
-      !inTrash ? { label: tr('Вирізати'), icon: 'scissors', disabled: !canTransfer, action: () => setClipboard('cut', ids) } : null,
-      !inTrash ? { label: tr('Копіювати'), icon: 'copy', disabled: !canTransfer, action: () => setClipboard('copy', ids) } : null,
+      { label: tr('Вирізати'), icon: 'scissors', disabled: !canCut, action: () => setClipboard('cut', ids) },
+      !inTrash ? { label: tr('Копіювати'), icon: 'copy', disabled: !canCopy, action: () => setClipboard('copy', ids) } : null,
       { label: inTrash ? tr('Видалити назавжди') : tr('Видалити'), icon: inTrash ? 'x' : 'trash', danger: true, disabled: !canEdit, action: () => deleteSelection(ids) },
     ], { target: 'item', id: ids[ids.length - 1] });
   }
@@ -400,10 +491,10 @@
     }
     if (folder === 'root' || fs.isInTrash(folder)) return menu(x, y, [...extra, ...(extra.length ? [{ sep: true }] : []), VOS.explain.backgroundItem(folder)], eventData);
     menu(x, y, [
-      { label: tr('Створити'), icon: 'plus', hint: 'create', submenu: [
-        { label: tr('Папку'), icon: 'folder', hint: 'create-folder', action: () => createIn(container, folder, 'folder') },
-        { label: tr('Текстовий документ'), icon: 'file-text', hint: 'create-txt', action: () => createIn(container, folder, 'txt') },
-      ] },
+      undoItem(),
+      { label: tr('Створити'), icon: 'plus', hint: 'create', submenu: Object.entries(CREATE_ITEMS).map(([kind, { label, icon, hint }]) => ({
+        label, icon, hint, action: () => createIn(container, folder, kind),
+      })) },
       { label: tr('Вставити'), icon: 'clipboard', hint: 'paste', disabled: !clipboard, action: () => paste(folder) },
       { label: tr('Додати з комп\'ютера…'), icon: 'upload', hint: 'import', action: () => VOS.transfer.pickAndImport(folder) },
       { label: tr('Додати ZIP як файл…'), icon: 'archive', hint: 'import-archive', action: () => VOS.transfer.pickAndImport(folder, { keepArchive: true }) },
@@ -486,12 +577,15 @@
   document.addEventListener('touchmove', (e) => { if (drag && drag.lifted) e.preventDefault(); }, { passive: false });
 
   function dropTargetAt(state, e) {
-    const element = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-drop]');
+    let element = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-drop]');
     if (!element) return null;
+    const copying = e.ctrlKey || e.altKey;
+    if (!copying && state.reposition && state.items.includes(element)) element = state.container;
     const folder = element.dataset.drop;
     const target = fs.isInTrash(folder) ? 'trash' : folder;
+    if (state.compactDrag && !copying && target === state.folder) return null;
     if (state.ids.some((id) => target === id || fs.isDescendant(target, id))) return null;
-    return { element, target, copying: target !== 'trash' && (e.ctrlKey || e.altKey) };
+    return { element, target, copying: target !== 'trash' && copying };
   }
 
   function startDrag(state, e) {
@@ -499,11 +593,14 @@
     if (!n || fs.isProtected(state.id)) return false;
     const src = state.item;
     const r = src.getBoundingClientRect();
-    const ghost = src.cloneNode(true);
+    const ghost = state.compactDrag
+      ? el('div.drag-ghost.drag-ghost-label', renderIcon(n), el('span.drag-ghost-name', fs.label(n)))
+      : src.cloneNode(true);
     ghost.classList.add('drag-ghost');
+    ghost.setAttribute('aria-hidden', 'true');
     ghost.classList.remove('selected', 'lifted');
     if (state.ids.length > 1) ghost.append(el('span.drag-count', { 'aria-hidden': 'true' }, String(state.ids.length)));
-    ghost.style.width = r.width + 'px';
+    if (!state.compactDrag) ghost.style.width = r.width + 'px';
     document.body.append(ghost);
     state.ghost = ghost;
     state.offX = e.clientX - r.left;
@@ -515,12 +612,21 @@
   }
 
   function moveGhost(state, e) {
-    state.ghost.style.transform = `translate(${e.clientX - state.offX}px, ${e.clientY - state.offY}px)`;
     const drop = dropTargetAt(state, e);
     if (state.over && state.over !== drop?.element) state.over.classList.remove('drop-over');
     state.over = drop?.element;
-    if (state.over) state.over.classList.add('drop-over');
+    if (state.over && (drop.target !== state.folder || drop.element !== state.container || drop.copying)) state.over.classList.add('drop-over');
     state.ghost.classList.toggle('copying', !!drop?.copying);
+    let x = e.clientX - state.offX;
+    let y = e.clientY - state.offY;
+    if (state.compactDrag) {
+      const inset = 6, gap = 14;
+      const right = window.innerWidth - state.ghost.offsetWidth - inset;
+      const bottom = window.innerHeight - state.ghost.offsetHeight - inset;
+      x = Math.max(inset, Math.min(e.clientX + gap, right));
+      y = Math.max(inset, e.clientY + gap <= bottom ? e.clientY + gap : Math.min(e.clientY - state.ghost.offsetHeight - gap, bottom));
+    }
+    state.ghost.style.transform = `translate(${x}px, ${y}px)`;
   }
 
   function endDrag(state, e, cancelled) {
@@ -532,6 +638,11 @@
     const drop = dropTargetAt(state, e);
     if (!drop) return;
     const { target, copying } = drop;
+    if (!copying && target === 'desktop' && state.folder === 'desktop' && drop.element === state.container) {
+      state.reposition?.(state.ids, e.clientX - state.x, e.clientY - state.y);
+      return;
+    }
+    if (!copying && state.ids.length > 1) fs.beginUndoGroup();
     try {
       for (const id of state.ids) {
         const n = fs.get(id);
@@ -544,12 +655,14 @@
       }
     } catch (err) {
       VOS.dialog.error(err.message);
+    } finally {
+      if (!copying && state.ids.length > 1) fs.endUndoGroup();
     }
   }
 
   /**
    * Підключає поведінку значків до контейнера (робочий стіл або вікно Провідника).
-   * opts: { folder: () => id, onBack?: fn, extraBgMenu?: () => items }
+   * opts: { folder: () => id, onOpen?: fn, onBack?: fn, touchSelect?: boolean, compactDrag?: boolean, extraBgMenu?: () => items, reposition?: fn }
    */
   function bindItems(container, opts) {
     const folderOf = opts.folder;
@@ -562,6 +675,7 @@
       if (event.target.closest('.item')) event.preventDefault();
     });
     let renameCandidate = null;
+    let lastPointer = 'mouse';
 
     const actionButton = opts.backgroundButton || el('button.bg-actions', { type: 'button', 'aria-label': tr('Дії'), title: tr('Дії'), dataset: { hint: container.id === 'desk-icons' ? 'desktop-actions' : 'explorer-actions' } }, VOS.icon('list'), el('span', tr('Дії')));
     if (!opts.backgroundButton) container.append(actionButton);
@@ -584,22 +698,32 @@
         }
       }
       const b = e.target.closest('.item-actions');
-      if (!b) return;
+      if (!b) {
+        // Після pointercancel WebKit іноді все одно доставляє звичайний клік дотику.
+        if (opts.touchSelect && lastPointer !== 'mouse' && !menuEl && !e.target.closest('button, a, input, textarea')) {
+          const item = e.target.closest('.item');
+          if (item && selectedId(container) !== item.dataset.id) select(container, item.dataset.id);
+        }
+        return;
+      }
       e.preventDefault(); e.stopPropagation();
       const item = b.closest('.item');
       const r = b.getBoundingClientRect();
       openItemMenu(item, r.left, r.bottom);
     });
-    const openItem = (id) => { bus.emit('ui:open', { node: fs.get(id) }); VOS.apps.openNode(id); };
+    const openItem = (id) => {
+      bus.emit('ui:open', { node: fs.get(id) });
+      (opts.onOpen || VOS.apps.openNode)(id);
+    };
+    const openFromMenu = opts.onOpen ? openItem : undefined;
     const openItemMenu = (item, x, y) => {
       const id = item.dataset.id;
       if (!item.classList.contains('selected')) select(container, id);
       const ids = selectedIds(container);
       if (ids.length > 1) selectionMenu(ids, x, y);
-      else itemMenu(container, id, x, y);
+      else itemMenu(container, id, x, y, openFromMenu);
     };
 
-    let lastPointer = 'mouse';
     container.addEventListener('pointerdown', (e) => {
       renameCandidate = null;
       lastPointer = e.pointerType;
@@ -642,7 +766,11 @@
         && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
       const ids = wasSelected && !touch ? existing : toggle ? [...existing, id] : [id];
       const items = [...container.querySelectorAll('.item')].filter((item) => ids.includes(item.dataset.id));
-      const state = { id, ids, item, items, x: e.clientX, y: e.clientY, touch, lifted: false, dragging: false, pid: e.pointerId };
+      const state = {
+        id, ids, item, items, container, folder: folderOf(),
+        reposition: opts.reposition, compactDrag: opts.compactDrag,
+        x: e.clientX, y: e.clientY, touch, lifted: false, dragging: false, pid: e.pointerId,
+      };
       drag = state;
       if (!touch && (!wasSelected || (!toggle && ids.length === 1))) selectItems(container, ids);
       if (touch) {
@@ -677,10 +805,10 @@
         if (state.touch) {
           if (state.lifted) {
             item.classList.remove('lifted');
-            itemMenu(container, id, ev.clientX, ev.clientY);
+            itemMenu(container, id, ev.clientX, ev.clientY, openFromMenu);
           } else {
             select(container, id);
-            openItem(id);
+            if (!opts.touchSelect) openItem(id);
           }
         } else if (!state.moved) {
           if (toggle) {
@@ -736,7 +864,11 @@
       const items = [...container.querySelectorAll('.item')];
       const idx = items.findIndex((i) => i.dataset.id === sel);
       const ctrl = e.ctrlKey || e.metaKey;
-      if (e.key === 'Enter' && sel) { e.preventDefault(); openItem(sel); }
+      if (ctrl && !e.shiftKey && !e.altKey && e.code === 'KeyZ' && !e.target.closest('input, textarea, [contenteditable]:not([contenteditable="false"])')) {
+        e.preventDefault();
+        undo();
+      }
+      else if (e.key === 'Enter' && sel) { e.preventDefault(); openItem(sel); }
       else if (e.key === 'Delete' && sel) { e.preventDefault(); deleteSelection(ids); }
       else if (e.key === 'F2' && sel && ids.length === 1) { e.preventDefault(); startRename(container, sel); }
       else if (ctrl && e.code === 'KeyC' && sel) { e.preventDefault(); setClipboard('copy', ids); }
@@ -756,7 +888,7 @@
   }
 
   VOS.ui = {
-    iconFor, renderIcon, typeName, renderItem, bindItems, select, selectItems, selectedId, selectedIds, startRename, createIn, menu, closeMenu,
+    iconFor, renderIcon, typeName, renderItem, bindItems, select, selectItems, selectedId, selectedIds, startRename, createIn, menu, menubar, closeMenu,
     itemMenu, backgroundMenu, askDelete, askEmptyTrash, paste, setClipboard, clearClipboard, extBadge, typeChip, extKind,
     get clipboard() { return clipboard; },
   };

@@ -355,6 +355,16 @@
 
   function launch(args) {
     let graph = empty(), fileId = null, saved = JSON.stringify(graph);
+    if (args.draft) {
+      graph = read(args.draft.content);
+      const file = fs.get(args.draft.fileId);
+      if (file?.type === 'file' && !fs.isInTrash(file.id)) {
+        fileId = file.id;
+        try { saved = JSON.stringify(read(file.content)); } catch { /* Залишаємо чернетку доступною. */ }
+      }
+    }
+    let saveDraft;
+    let lastContent = JSON.stringify(graph);
     let selected = null, linking = null, walking = null, gesture = null, saving = null, lastTap = null, scale = 1;
     let run = { vars: {}, out: [], waiting: null };
     const history = [];
@@ -456,7 +466,10 @@
     }
 
     function updateTitle() {
-      win.setTitle((dirty() ? '• ' : '') + (fs.get(fileId)?.name || tr('Блок-схема')));
+      const content = JSON.stringify(graph);
+      win.setTitle((content !== saved ? '• ' : '') + (fs.get(fileId)?.name || tr('Блок-схема')));
+      if (lastContent !== content) saveDraft?.();
+      lastContent = content;
     }
 
     function save() {
@@ -475,6 +488,7 @@
           await fs.flush();
           saved = content;
           updateTitle();
+          saveDraft?.(true);
           VOS.toast(tr('Збережено: ') + fs.get(fileId).name, 'save');
           return true;
         } catch (error) {
@@ -524,6 +538,7 @@
       history.length = 0;
       replace(next);
       autoFit();
+      saveDraft?.(true);
     }
 
     async function open() {
@@ -540,6 +555,7 @@
       viewport.scrollTo(0, 0);
       replace(next);
       autoFit();
+      saveDraft?.(true);
     }
 
     function reveal(id) {
@@ -971,12 +987,19 @@
       minWidth: 320, minHeight: 310, beforeClose: canLeave,
       onClose: () => { gesture?.(); offTheme(); },
     });
+    saveDraft = VOS.drafts?.track(win, args.draft, () => {
+      const content = JSON.stringify(graph);
+      return content === saved ? null : {
+        fileId, name: fs.get(fileId)?.name || args.draft?.name || tr('Моя схема.flow'), content,
+      };
+    });
     render();
     document.fonts?.ready.then(() => { dimCache.clear(); render(); });
-    if (args.file) load(args.file);
+    if (args.draft) { autoFit(); if (!dirty()) saveDraft?.(); }
+    else if (args.file) load(args.file);
     return win;
   }
 
   VOS.apps.register({ id: 'flowchart', name: 'Блок-схема', icon: 'layout', color: '#0f766e',
-    category: 'think', desc: tr('Малюй алгоритми, додавай стрілки й перевіряй маршрути'), launch });
+    category: 'think', desc: tr('Малюй алгоритми, додавай стрілки й перевіряй маршрути'), openExts: ['flow'], launch });
 })();

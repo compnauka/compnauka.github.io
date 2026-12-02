@@ -7,12 +7,12 @@
 
   const EXTERNAL = [
     // Творчість
-    { id: 'drukaryk', name: 'Друкарик', icon: 'type', color: '#7950f2', category: 'write', url: 'tools/drukaryk/', desc: tr('Веселий текстовий редактор') },
+    { id: 'drukaryk', name: 'Друкарик', icon: 'type', color: '#7950f2', category: 'write', url: 'tools/drukaryk/', desc: tr('Веселий текстовий редактор'), openExts: ['html'] },
     { id: 'penslyk', name: 'Пензлик', icon: 'brush', color: '#fa5252', category: 'draw', url: 'tools/penslyk/', desc: tr('Яскравий графічний редактор') },
     { id: 'penslyk_plus', name: 'Пензлик Плюс', icon: 'palette', color: '#e64980', category: 'draw', url: 'tools/penslyk_plus/', desc: tr('Графічний редактор з більшими можливостями') },
     { id: 'pixel', name: 'Піксель', icon: 'pixels', color: '#40c057', category: 'draw', url: 'tools/pixel/', desc: tr('Піксельний графічний редактор') },
     { id: 'drupenslyk', name: 'Друпензлик', icon: 'layout', color: '#fd7e14', category: 'write', url: 'tools/drupenslyk/', desc: tr('Текстово-графічний редактор') },
-    { id: 'komirnyk', name: 'Комірник', icon: 'table', color: '#2f9e44', category: 'think', url: 'tools/komirnyk/', desc: tr('Простий табличний редактор') },
+    { id: 'komirnyk', name: 'Комірник', icon: 'table', color: '#2f9e44', category: 'think', url: 'tools/komirnyk/', desc: tr('Простий табличний редактор'), openExts: ['csv'] },
     // Тренажери
     { id: 'mouse_click', name: 'Мишачі перегони', icon: 'mouse', color: '#228be6', category: 'mouse', url: 'services/digital_literacy/mouse_skills/click/', desc: tr('Тренажер мишки: клацання') },
     { id: 'mouse103', name: 'Швидка мишача допомога', icon: 'first-aid', color: '#e03131', category: 'mouse', url: 'services/digital_literacy/mouse_skills/mouse103/', desc: tr('Тренажер кнопок мишки') },

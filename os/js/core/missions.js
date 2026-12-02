@@ -8,7 +8,10 @@
   let active = null; // { m, step, ctx }
   let panel, ring, hintTarget, ringTimer = null, ringRaf = null;
   let lesson = null;
-  const lessonRuns = new Map();
+  let speech = null;
+  let lessonSpec = null;
+  let lessonExited = false;
+  let pendingDraft = null;
 
   const progress = () => store.get('progress', {});
   const isDone = (id) => !!progress()[id];
@@ -28,6 +31,53 @@
   }
 
   const lessonDoneCount = () => lesson.results.filter((status) => status === 'done').length;
+
+  function lessonKey(spec) {
+    return spec ? JSON.stringify([spec.single ? null : spec.title, spec.ids]) : null;
+  }
+
+  function saveRun() {
+    pendingDraft = null;
+    const { win, ...state } = active?.ctx.state || {};
+    const draftId = win && active.m.resumeStep && VOS.wm.get(win)?.draftId;
+    store.set('missionRun', {
+      v: 1,
+      lessonKey: lessonKey(lessonSpec),
+      lessonExited,
+      lesson: lesson && { index: lesson.index, results: [...lesson.results] },
+      active: active && { id: active.m.id, step: active.step, state, draftId },
+    });
+  }
+
+  function restoreMission(saved, draft) {
+    if (!saved || (lesson && (lesson.ids[lesson.index] !== saved.id || lesson.results[lesson.index]))) return false;
+    const m = available().find((mission) => mission.id === saved.id);
+    if (!m || !Number.isInteger(saved.step) || saved.step < 0 || saved.step >= m.steps.length
+      || !saved.state || typeof saved.state !== 'object' || Array.isArray(saved.state)) return false;
+    const ctx = { state: { ...saved.state } };
+    delete ctx.state.win;
+    if (draft) ctx.state.win = draft.id;
+    active = { m, ctx, step: m.resumeStep?.(saved.step, ctx.state, !!draft) ?? 0 };
+    skipSatisfiedSteps();
+    openPanel();
+    if (active.step >= m.steps.length) complete();
+    else {
+      // Чернетка відкривається після входу, тому зберігаємо попередній крок до її відновлення.
+      if (draft === undefined && saved.draftId) pendingDraft = saved;
+      else saveRun();
+      render();
+    }
+    return true;
+  }
+
+  function afterDraftRestore() {
+    if (!pendingDraft) return;
+    const saved = pendingDraft;
+    const draft = VOS.wm.list().find((win) => win.restoredDraft && win.draftId === saved.draftId);
+    if (draft) VOS.wm.focus(draft.id);
+    restoreMission(saved, draft || null);
+    updateMissionDot();
+  }
 
   /* ---------- Підсвічування ---------- */
   function visible(e) {
@@ -85,6 +135,7 @@
     const m = available().find((x) => x.id === id);
     if (!m) return false;
     hideRing();
+    stopSpeech();
     active = null;
     const ctx = { state: {} };
     try {
@@ -96,40 +147,87 @@
       return false;
     }
     active = { m, step: 0, ctx };
-    skipCompactSteps();
+    skipSatisfiedSteps();
     openPanel();
-    render();
     updateMissionDot();
+    saveRun();
     bus.emit('mission:start', { id });
+    if (active.step >= m.steps.length) complete();
+    else render();
     return true;
   }
 
-  function skipCompactSteps() {
-    while (active && active.step < active.m.steps.length && active.m.steps[active.step].skipCompact && VOS.isCompact()) active.step++;
+  function stepAvailable(step) {
+    return VOS.isCompact() ? !step.skipCompact : !step.compactOnly;
+  }
+
+  function skipSatisfiedSteps() {
+    while (active && active.step < active.m.steps.length) {
+      const step = active.m.steps[active.step];
+      if (stepAvailable(step) && !step.ready?.(active.ctx)) break;
+      active.step++;
+    }
   }
 
   function stop() {
     active = null;
+    stopSpeech();
     hideRing();
+    saveRun();
     updateMissionDot();
     render();
   }
 
   function onEvent(data, type) {
-    if (!active || type.startsWith('mission:')) return;
+    if (!active || VOS.drafts?.restoring || type.startsWith('mission:')) return;
     const step = active.m.steps[active.step];
     if (!step) return;
+    const detail = data || {};
     let ok = false;
-    try { ok = !!step.check(type, data || {}, active.ctx); } catch (e) { ok = false; }
-    if (!ok) return;
+    try {
+      active.m.observe?.(type, detail, active.ctx);
+      ok = !!(step.ready?.(active.ctx) || step.check?.(type, detail, active.ctx));
+    } catch (e) { console.error(e); }
+    if (!ok) {
+      if (type === 'fs:copy' || type === 'fs:shortcut'
+        || (detail.winId === active.ctx.state.win && (type === 'notepad:input' || type === 'paint:draw'))) saveRun();
+      if (!panel.hidden) {
+        if ((type === 'fs:change' || type === 'clipboard:change') && step.status) updateMessage('.hp-status', step.status(active.ctx));
+        const message = step.feedback ? step.feedback(type, detail, active.ctx) : taskFeedback(type, detail, active.ctx);
+        if (message) updateMessage('.hp-feedback', message);
+      }
+      return;
+    }
     hideRing();
+    stopSpeech();
     active.step++;
-    skipCompactSteps();
+    skipSatisfiedSteps();
     if (active.step >= active.m.steps.length) complete();
     else {
+      saveRun();
       if (!panel.hidden && !panel.classList.contains('collapsed')) VOS.sound.play('step');
       render(true);
     }
+  }
+
+  function updateMessage(selector, message) {
+    const region = panel.querySelector(selector);
+    if (region && region.textContent !== message) region.textContent = message;
+  }
+
+  function taskFeedback(type, data, { state }) {
+    const file = data.source?.id || data.node?.id || (type === 'fs:extract' ? data.fileId : null);
+    if (file && Object.values(state).includes(file)) {
+      if (type === 'fs:delete') return tr('Файл завдання видалено назавжди. Натисни «Спочатку», щоб отримати новий набір.');
+      if (type === 'fs:trash') return tr('Файл завдання в Кошику. Віднови його, щоб продовжити поточний крок.');
+      if (type === 'fs:rename' || type === 'fs:move' || type === 'fs:copy' || type === 'fs:extract') {
+        return tr('Дію виконано. Для цього кроку ще перевір назву файла або папку, у якій він лежить.');
+      }
+    }
+    if (data.winId && data.winId === state.win && type === 'win:close') {
+      return tr('Вікно закрито до завершення кроку. Якщо завдання не продовжується, натисни «Спочатку».');
+    }
+    return '';
   }
 
   function complete() {
@@ -145,9 +243,13 @@
     if (lesson) {
       lesson.results[lesson.index] = 'done';
       if (lesson.index === lesson.ids.length - 1) lesson.index++;
+      saveRun();
       updateBadge();
       render();
-    } else if (showing) renderDone(m, first);
+    } else {
+      saveRun();
+      if (showing) renderDone(m, first);
+    }
   }
 
   /** Крапка на кнопці Совеня: завдання триває, навіть коли панель схована. */
@@ -167,11 +269,11 @@
 
   /* ---------- Урок за посиланням ---------- */
   function freshLesson(spec) {
-    return { title: spec.title, ids: spec.ids, results: spec.ids.map(() => null), index: 0 };
+    return { title: spec.title, ids: spec.ids, single: spec.single, results: spec.ids.map(() => null), index: 0 };
   }
 
   function exitLesson() {
-    lessonRuns.set(store.profileId, null);
+    lessonExited = true;
     lesson = null;
     stop();
     updateBadge();
@@ -188,7 +290,7 @@
       lesson.index++;
     }
     if (lesson.index < lesson.ids.length && lesson.results[lesson.index] !== 'done') start(lesson.ids[lesson.index]);
-    else render();
+    else { saveRun(); render(); }
     updateBadge();
   }
 
@@ -201,21 +303,20 @@
 
   function lessonSummary() {
     const titles = lesson.ids.map((id) => VOS.MISSIONS.find((mission) => mission.id === id).title);
-    const exitBtn = el('button.btn', { type: 'button', on: { click: exitLesson } }, tr('Вийти з уроку'));
+    const exitBtn = el('button.btn', { type: 'button', on: { click: exitLesson } }, tr(lesson.single ? 'Вийти із завдання' : 'Вийти з уроку'));
     const current = lesson.index;
     if (current === lesson.ids.length) {
       const results = el('ol.lesson-result-list');
       const count = lessonDoneCount();
       titles.forEach((title, i) => results.append(el('li', title, el('small', lesson.results[i] === 'done' ? tr('Виконано') : tr('Пропущено · потрібен великий екран')))));
       return el('div.hp-body', lessonContext(),
-        el('p.hp-say.big', count ? tr('Урок завершено!') : tr('Для цього уроку потрібен великий екран.')),
+        el('p.hp-say.big', count ? tr(lesson.single ? 'Завдання виконано!' : 'Урок завершено!') : tr('Для цього уроку потрібен великий екран.')),
         results,
         el('div.hp-actions',
           el('button.btn.btn-primary', { type: 'button', on: { click: () => {
             lesson = freshLesson(lesson);
-            lessonRuns.set(store.profileId, lesson);
             showLessonStage();
-          } } }, tr('Повторити урок')), exitBtn));
+          } } }, tr(lesson.single ? 'Повторити завдання' : 'Повторити урок')), exitBtn));
     }
 
     const done = lesson.results[current] === 'done';
@@ -237,6 +338,7 @@
   }
   function closePanel() {
     panel.hidden = true;
+    stopSpeech();
     $('#helper-btn').classList.remove('active');
     hideRing();
     updateBadge();
@@ -258,12 +360,60 @@
     return typeof text === 'function' ? text(ctx) : text;
   }
 
+  function stopSpeech() {
+    if (!speech) return;
+    speech.pause();
+    speech = null;
+  }
+
+  function speechButton(id, index, touchVariant) {
+    const listen = tr('Озвучити крок');
+    const control = el('button.btn.hp-audio', { type: 'button', 'aria-pressed': 'false', on: { click: () => {
+      const reset = () => {
+        control.textContent = listen;
+        control.setAttribute('aria-pressed', 'false');
+      };
+      if (speech) { stopSpeech(); reset(); return; }
+      const audio = new Audio('audio/missions/' + id + '/' + (index + 1) + (touchVariant ? '-touch' : '') + '.mp3');
+      updateMessage('.hp-audio-status', '');
+      speech = audio;
+      control.textContent = tr('Зупинити озвучення');
+      control.setAttribute('aria-pressed', 'true');
+      audio.addEventListener('ended', () => {
+        if (speech !== audio) return;
+        speech = null;
+        reset();
+      }, { once: true });
+      audio.play().catch(() => {
+        if (speech !== audio) return;
+        stopSpeech();
+        reset();
+        updateMessage('.hp-audio-status', tr('Не вдалося відтворити озвучення. Спробуй ще раз.'));
+      });
+    } } }, listen);
+    return control;
+  }
+  async function copyMissionLink(mission) {
+    const href = VOS.lessons.missionLink(mission.id);
+    try {
+      await navigator.clipboard.writeText(href);
+      VOS.toast(tr('Посилання на завдання скопійовано.'), 'link');
+    } catch {
+      VOS.dialog.modal(({ content, foot, close }) => {
+        const field = el('input.input', { type: 'url', readonly: true, value: href, 'aria-label': tr('Посилання на завдання') });
+        content.append(field);
+        field.addEventListener('focus', () => field.select());
+        foot.append(el('button.btn', { type: 'button', on: { click: () => close() } }, tr('Закрити')));
+      }, { title: tr('Посилання на завдання'), icon: 'link' });
+    }
+  }
+
   function render(animate) {
     if (!panel || panel.hidden) return;
     panel.innerHTML = '';
     if (!active) {
       if (lesson) {
-        panel.append(head(tr('Урок')), lessonSummary());
+        panel.append(head(tr(lesson.single ? 'Завдання' : 'Урок')), lessonSummary());
         return;
       }
       const list = el('div.hp-list');
@@ -278,21 +428,26 @@
     const { m, step } = active;
     const steps = el('ol.hp-steps');
     m.steps.forEach((s, i) => {
-      if (s.skipCompact && VOS.isCompact()) return;
+      if (!stepAvailable(s)) return;
       steps.append(el('li' + (i < step ? '.done' : i === step ? '.current' : ''), i < step ? VOS.icon('check') : '', stepText(s, active.ctx)));
     });
     const cur = m.steps[step];
-    const total = m.steps.filter((s) => !(s.skipCompact && VOS.isCompact())).length;
-    const doneN = m.steps.slice(0, step).filter((s) => !(s.skipCompact && VOS.isCompact())).length;
+    const total = m.steps.filter(stepAvailable).length;
+    const doneN = m.steps.slice(0, step).filter(stepAvailable).length;
+    const instruction = stepText(cur, active.ctx);
     const body = el('div.hp-body',
       lesson ? lessonContext() : null,
       el('div.hp-mtitle', VOS.icon(m.icon), ' ', m.title),
       el('div.meter.small', el('span', { style: { width: Math.round((doneN / total) * 100) + '%' } })),
-      el('p.hp-say.big' + (animate ? '.pop' : ''), stepText(cur, active.ctx)),
+      el('p.hp-say.big' + (animate ? '.pop' : ''), instruction),
+      cur.status ? el('p.hp-say.hp-status', { role: 'status' }, cur.status(active.ctx)) : null,
+      el('p.hp-feedback', { role: 'status' }),
+      el('p.hp-audio-status', { role: 'status' }),
       el('div.hp-actions',
         el('button.btn.btn-primary', { type: 'button', on: { click: showHint } }, VOS.icon('bulb'), tr(' Підказка')),
+        speechButton(m.id, step, touchMQ.matches && !!cur.touchText),
         el('button.btn', { type: 'button', 'aria-label': tr('Почати завдання спочатку'), on: { click: () => start(m.id) } }, tr('Спочатку')),
-        el('button.btn', { type: 'button', on: { click: lesson ? exitLesson : stop } }, lesson ? tr('Вийти з уроку') : tr('Припинити'))),
+        el('button.btn', { type: 'button', on: { click: lesson ? exitLesson : stop } }, tr(lesson ? (lesson.single ? 'Вийти із завдання' : 'Вийти з уроку') : 'Припинити'))),
       lesson ? null : el('p.hp-free', tr('Можна сховати Совеня й досліджувати самостійно — завдання зарахується, щойно ти все зробиш.')),
       el('details.hp-all', el('summary', tr('Усі кроки (') + doneN + tr(' з ') + total + ')'), steps));
     panel.append(head(tr('Завдання')), body);
@@ -332,8 +487,11 @@
             el('small', tr('Зірочок: ') + d + tr(' з ') + all.length))),
         d === all.length ? el('button.btn.btn-primary.ms-cert', { type: 'button', on: { click: certificate } }, VOS.icon('trophy'), tr(' Отримати грамоту')) : '');
       const grid = el('div.ms-grid');
-      all.forEach((m, i) => grid.append(el('button.ms-card' + (isDone(m.id) ? '.done' : ''), { type: 'button', on: { click: () => { start(m.id); win.close(); } } },
-        el('span.ms-num', String(i + 1)), el('span.ms-ico', VOS.icon(m.icon)), el('b', m.title), el('small', m.desc), el('span.ms-star', isDone(m.id) ? [VOS.icon('st-star'), tr(' Виконано')] : [VOS.icon('star'), tr(' Почати')]))));
+      all.forEach((m, i) => grid.append(el('div.ms-entry',
+        el('button.ms-card' + (isDone(m.id) ? '.done' : ''), { type: 'button', on: { click: () => { start(m.id); win.close(); } } },
+          el('span.ms-num', String(i + 1)), el('span.ms-ico', VOS.icon(m.icon)), el('b', m.title), el('small', m.desc), el('span.ms-star', isDone(m.id) ? [VOS.icon('st-star'), tr(' Виконано')] : [VOS.icon('star'), tr(' Почати')])),
+        el('button.btn.ms-share', { type: 'button', 'aria-label': tr('Копіювати посилання на завдання: ') + m.title, on: { click: () => copyMissionLink(m) } },
+          VOS.icon('link'), tr('Посилання')))));
       root.append(grid);
       if (VOS.MISSIONS.some((m) => m.desktopOnly) && VOS.isCompact()) root.append(el('p.set-note', tr('Деякі завдання з перетягуванням вікон доступні лише на великому екрані.')));
     };
@@ -382,24 +540,46 @@
         else stop();
       }
       else {
-        skipCompactSteps();
+        const previousStep = active?.step;
+        skipSatisfiedSteps();
         if (active && active.step >= active.m.steps.length) complete();
-        else render();
+        else {
+          if (active && active.step !== previousStep) saveRun();
+          render();
+        }
       }
       updateBadge();
     });
     touchMQ.addEventListener && touchMQ.addEventListener('change', () => render());
   }
 
-  function onLogin() {
+  function onLeave() {
     active = null;
-    hideRing();
-    const spec = VOS.lessons?.request?.lesson;
-    if (spec && !lessonRuns.has(store.profileId)) lessonRuns.set(store.profileId, freshLesson(spec));
-    lesson = lessonRuns.get(store.profileId) || null;
+    pendingDraft = null;
+    lesson = null;
+    closePanel();
+    updateMissionDot();
+  }
+
+  function onLogin(spec = VOS.lessons?.request?.lesson) {
+    onLeave();
+    lessonSpec = spec || null;
+    const record = store.get('missionRun', null);
+    const saved = record?.v === 1 && record.lessonKey === lessonKey(lessonSpec) ? record : null;
+    lessonExited = !!saved?.lessonExited;
+    lesson = spec && !lessonExited ? freshLesson(spec) : null;
+    const stage = saved?.lesson;
+    if (lesson && stage && Number.isInteger(stage.index) && stage.index >= 0 && stage.index <= lesson.ids.length
+      && Array.isArray(stage.results) && stage.results.length === lesson.ids.length
+      && stage.results.every((status) => status === null || status === 'done' || status === 'skipped')) {
+      lesson.index = stage.index;
+      lesson.results = [...stage.results];
+    }
+    if (restoreMission(saved?.active)) { updateMissionDot(); return; }
+    updateMissionDot();
     if (lesson) {
-      closePanel();
-      updateMissionDot();
+      if (lesson.single || lesson.index > 0 || lesson.results[0]) { openPanel(); render(); }
+      else closePanel();
       return;
     }
     updateBadge();
@@ -414,5 +594,5 @@
   }
 
   VOS.apps.register({ id: 'missions', name: 'Завдання', icon: 'star', color: '#fab005', category: 'computer', desc: tr('Навчальні завдання від Совеня'), launch: launchApp });
-  VOS.missions = { init, onLogin, start, stop, showHint, certificate, get active() { return active; }, lastCompleted: null, doneCount, available };
+  VOS.missions = { init, onLogin, onLeave, afterDraftRestore, start, stop, showHint, certificate, get active() { return active; }, lastCompleted: null, doneCount, available };
 })();

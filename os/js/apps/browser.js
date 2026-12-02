@@ -5,7 +5,7 @@
   const { lang, tr } = VOS.i18n;
   const { bus, el } = VOS;
 
-  const TITLE = tr('Навчальний браузер');
+  const TITLE = tr('Браузер');
   const PORTAL = 'https://itnauka.org';
   const SEARCH_TITLE = tr('Шукарик');
   const SITES = {
@@ -17,7 +17,7 @@
     crypto: { title: tr('Криптографія для дітей'), path: '/services/security_and_safety/cryptography_for_kids/index.html', icon: 'letters', color: '#a04e1f', description: tr('Шифруй і розшифровуй таємні повідомлення.'), terms: 'шифри шифр цезаря шифрування ключ код таємниця' },
     critical: { title: tr('Критичне мислення для дітей'), path: '/services/security_and_safety/critical_thinking_for_kids/index.html', icon: 'bulb', color: '#a13963', description: tr('Перевіряй джерела, новини й твердження.'), terms: 'фактчекінг джерело фейки новина медіаграмотність факти думки' },
     data: { title: tr('Дані та інформація'), path: '/services/digital_literacy/data-and-information/index.html', icon: 'table', color: '#0b766b', description: tr('Розпізнавай, групуй і читай дані в таблицях та діаграмах.'), terms: 'дані інформація числа таблиці діаграми графіки' },
-    wiki: { title: tr('Вікі Енциклопедія'), local: 'wiki/?lang=' + lang, icon: 'books', color: '#39419a', description: tr('Статті про елементи та програми Віконця.'), terms: 'вікі довідник словник' },
+    wiki: { title: tr('ІТ Енциклопедія'), local: 'wiki/?v=20261125-it-encyclopedia&lang=' + lang, icon: 'books', color: '#39419a', description: tr('Статті про комп’ютер, інтернет і перевірку джерел.'), terms: 'вікі довідник словник ключові слова пошукові запити факт думка фейки медіаграмотність' },
   };
 
   const siteUrl = (site) => site.url || (site.local ? new URL(site.local, document.baseURI).href : PORTAL + site.path);
@@ -116,7 +116,7 @@
 
     function navigate(fromPageId, via, focusHeading) {
       render(focusHeading);
-      bus.emit('browser:navigate', { pageId: history[position].id, fromPageId, via, winId: win.id });
+      bus.emit('browser:navigate', { pageId: history[position].id, query: history[position].query, fromPageId, via, winId: win.id });
     }
 
     function travel(offset, control) {
@@ -238,7 +238,7 @@
   }
 
   VOS.apps.register({
-    id: 'browser', name: 'Навчальний браузер', icon: 'globe', color: '#0e7490',
+    id: 'browser', name: 'Браузер', icon: 'globe', color: '#0e7490',
     category: 'computer', desc: tr('Навчальні сайти, пошук і енциклопедія'), launch,
   });
 })();

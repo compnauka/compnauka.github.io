@@ -1,22 +1,33 @@
 (function () {
   'use strict';
   const { $, el, icon, explain, i18n } = window.VOS;
-  const { tr, locale, lang } = i18n;
-  const articles = explain.articles().sort((a, b) => a.title.localeCompare(b.title, locale));
+  const { locale, lang } = i18n;
+  const internet = lang === 'en' ? null : window.VOS.wikiInternet;
+  const computer = lang === 'en' ? null : window.VOS.wikiComputer;
+  const topics = internet ? Object.entries(internet.articles).map(([id, article]) => ({ ...article, id, group: 'internet' })) : [];
+  const computerTopics = Object.entries(computer || {}).map(([id, article]) => ({ ...article, id }));
+  const fileIds = new Set(['file', 'folder', 'txt', 'img', 'csv', 'html', 'flow', 'zip']);
+  const basics = explain.articles().map((article) => computer && fileIds.has(article.id) ? { ...article, group: 'files' } : article);
+  const lesson = internet ? { ...internet.lesson, id: 'search-lesson', group: 'lessons' } : null;
+  const articles = [...basics, ...computerTopics, ...topics, ...(lesson ? [lesson] : [])]
+    .sort((a, b) => a.title.localeCompare(b.title, locale));
   const groups = {
+    ...(internet ? { internet: 'Інтернет і пошук' } : {}),
+    ...(computer ? { files: 'Файли й формати' } : {}),
     elements: phrase('Елементи комп’ютера', 'Computer basics'),
     apps: phrase('Програми', 'Apps'),
+    ...(lesson ? { lessons: 'Уроки' } : {}),
   };
   const text = {
     search: phrase('Пошук в енциклопедії', 'Search the encyclopedia'),
-    placeholder: phrase('Шукати у Вікі Енциклопедії', 'Search Wiki Encyclopedia'),
+    placeholder: phrase('Шукати в ІТ Енциклопедії', 'Search IT Encyclopedia'),
     all: phrase('Усі статті', 'All articles'),
     home: phrase('Головна сторінка', 'Main page'),
     searchButton: phrase('Знайти статтю', 'Find an article'),
     results: phrase('Результати пошуку', 'Search results'),
     found: phrase('Знайдено статей', 'Articles found'),
     noResults: phrase('За цим запитом статей не знайдено.', 'No articles match this search.'),
-    intro: phrase('Прості пояснення про комп’ютер і програми.', 'Simple articles about computers and apps.'),
+    intro: phrase('Комп’ютерна енциклопедія для дітей. Дізнавайся, як працювати з файлами та програмами, шукати інформацію в інтернеті й перевіряти джерела.', 'Simple articles about computers and apps.'),
     contents: phrase('Зміст', 'Contents'),
     description: phrase('Опис', 'Description'),
     how: phrase('Як користуватися', 'How to use it'),
@@ -33,18 +44,17 @@
     sources: phrase('Джерела', 'Sources'),
     source: phrase('Пояснення з довідки «Що це?» у навчальній системі Віконце.', 'Explanations from the “What is this?” help in the Vikontse learning system.'),
     sourceLabel: phrase('Джерело', 'Source'),
-    back: phrase('Повернутися до всіх статей', 'Back to all articles'),
-    pageTitle: phrase('Вікі Енциклопедія', 'Wiki Encyclopedia'),
+    pageTitle: phrase('ІТ Енциклопедія', 'IT Encyclopedia'),
   };
-  /* Розгорнуті статті (wiki/articles.js) — лише українською; решта мов і статті без запису показують короткий текст. */
   const rich = lang === 'en' ? {} : (window.VOS.wikiArticles || {});
-  const richOf = (article) => rich[article.id] || null;
+  const richOf = (article) => article.lead ? article : rich[article.id] || null;
   function richText(article) {
     const r = richOf(article);
     if (!r) return '';
-    return [r.lead, ...(r.why || []), ...(r.steps || []), r.files, ...(r.other || []).flat(), r.fact, r.tryIt].filter(Boolean).join(' ');
+    return [r.lead, ...(r.why || []), ...(r.steps || []), r.files, ...(r.examples || []).flat(), ...(r.other || []).flat(), r.fact, r.tryIt].filter(Boolean).join(' ');
   }
   const main = $('#wiki-main');
+  const standalone = window === window.top;
   const headerSearch = $('#wiki-search');
   let searchPreview = null;
   const headerLabel = document.querySelector('.wiki-top-search label');
@@ -111,8 +121,12 @@
   }
 
   function link(article, className = 'wiki-article-link') {
-    return el('a.' + className, { href: '#' + encodeURIComponent(article.id) },
+    return el('a.' + className, { href: articleHref(article) },
       icon(article.icon), el('span', article.title));
+  }
+
+  function articleHref(article, section) {
+    return '#' + encodeURIComponent(article.id) + (section ? '/' + section : '');
   }
 
   function matchingArticles(query) {
@@ -120,7 +134,8 @@
     const words = normalizedQuery.split(/\s+/).filter(Boolean);
     if (!words.length) return articles;
     return articles.map((article) => {
-      const value = normalize([article.title, ...article.lines, richText(article), ...(topicWords[article.id.replace(/^app-/, '')] || [])].join(' '));
+      const value = normalize([article.title, ...(article.lines || []), richText(article),
+        ...(article.keywords || topicWords[article.id.replace(/^app-/, '')] || [])].join(' '));
       const normalizedTitle = normalize(article.title);
       if (!words.every((word) => value.includes(word))) return null;
       const score = normalizedTitle === normalizedQuery ? 100
@@ -132,10 +147,20 @@
       || a.article.title.localeCompare(b.article.title, locale)).map((item) => item.article);
   }
 
-  function sourceSection(isRich) {
+  function citation(article, number) {
+    return el('sup.wiki-citation', el('a', { href: articleHref(article, 'source-note-' + number), 'aria-label': text.sourceLabel + ' ' + number }, '[' + number + ']'));
+  }
+
+  function externalLink(url, label) {
+    return el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, label);
+  }
+
+  function sourceSection(article, r) {
+    const sources = article.lead ? r.sources : [r ? text.sourceRich : text.source, ...(r?.sources || [])];
     return el('section.wiki-source#sources',
       el('h2', text.sources),
-      el('ol', el('li#source-note', isRich ? text.sourceRich : text.source)));
+      el('ol', sources.map((source, index) => el('li', { id: 'source-note-' + (index + 1) },
+        typeof source === 'string' ? source : standalone ? externalLink(source.url, source.title) : source.title))));
   }
 
   function relatedArticles(article) {
@@ -143,19 +168,57 @@
     return ids.map(articleById).filter((item) => item && item.id !== article.id);
   }
 
-  function richSections(r) {
+  function videoContent(video) {
+    const player = el('div.mw-video-player');
+    if (video.youtube) {
+      const play = el('button.mw-play', { type: 'button', on: { click: () => {
+        const frame = el('iframe.mw-video-frame', {
+          title: video.title,
+          src: 'https://www.youtube-nocookie.com/embed/' + video.youtube + '?autoplay=1&rel=0',
+          allow: 'autoplay; encrypted-media; picture-in-picture',
+          allowfullscreen: true,
+          referrerpolicy: 'strict-origin-when-cross-origin',
+        });
+        player.replaceChildren(frame);
+        frame.focus();
+      } } }, 'Відтворити відео');
+      player.append(play);
+    }
+    return [
+      el('p.mw-video-title', el('strong', video.title), ' · ', video.duration),
+      el('p.mw-video-publisher', video.publisher),
+      player,
+      standalone ? el('p', externalLink(video.url, 'Відкрити відео на сайті авторів')) : null,
+      el('p', video.prompt),
+    ];
+  }
+
+  function richSections(article, r) {
     const list = [];
     const add = (id, title, ...content) => list.push({ id, title, node: el('section#' + id, el('h2', title), ...content) });
-    if (r.why?.length) add('why', text.why, ...r.why.map((line) => el('p', line)));
-    if (r.steps?.length) add('how-to-use', text.steps, el('ol.mw-steps', r.steps.map((line) => el('li', line))));
+    if (r.steps?.length) {
+      const label = r.comparison ? 'Пошукай у Вікі' : article.group === 'internet' ? 'Як шукати' : text.steps;
+      add('how-to-use', label, el('ol.mw-steps', r.steps.map((line) => el('li', line))));
+    }
+    if (r.why?.length) add('why', article.lead ? 'Як це працює' : text.why, ...r.why.map((line) => el('p', line)));
+    if (r.examples?.length) add('examples', 'Приклади', el('dl.mw-examples',
+      r.examples.map(([label, detail]) => [el('dt', label), el('dd', detail)])));
     if (r.files) add('files', text.files, el('p', r.files));
     if (r.other?.length) {
       add('other-systems', text.other, el('table.mw-table',
         el('thead', el('tr', el('th', text.system), el('th', text.called))),
         el('tbody', r.other.map(([system, what]) => el('tr', el('th', { scope: 'row' }, system), el('td', what))))));
     }
-    if (r.fact) add('fun-fact', text.fact, el('p', r.fact));
-    if (r.tryIt) add('try-it', text.tryIt, el('p', r.tryIt));
+    if (r.comparison) add('compare', 'Порівняй джерела',
+      el('p', 'Усі три повідомлення вигадані для цієї вправи.'),
+      el('ul.mw-comparison', r.comparison.map((item) => el('li.mw-card',
+        el('h3', item.title), el('p.mw-byline', item.byline), el('p', item.message), el('p', item.evidence)))),
+      el('p', r.question),
+      el('details.mw-toc', el('summary', 'Перевір свою відповідь'), el('p', r.answer)));
+    if (r.fact) add('fun-fact', text.fact, el('p', r.fact,
+      ...(article.lead ? [] : (r.sources || []).map((_, index) => [' ', citation(article, index + 2)]))));
+    const video = r.video;
+    if (video) add('video', 'Пояснювальне відео', ...videoContent(video));
     return list;
   }
 
@@ -163,29 +226,34 @@
     const heading = el('h1#firstHeading', { tabindex: '-1' }, article.title);
     const r = richOf(article);
     const intro = r ? r.lead : article.lines[0] || '';
-    const body = article.lines.slice(1);
     let blocks;
     if (r) {
-      blocks = richSections(r);
+      blocks = richSections(article, r);
     } else {
+      const body = article.lines.slice(1);
       blocks = [{ id: 'description', title: text.description, node: el('section#description', el('h2', text.description), body[0] ? el('p', body[0]) : null) }];
       if (body.length > 1) blocks.push({ id: 'how-to-use', title: text.how, node: el('section#how-to-use', el('h2', text.how), ...body.slice(1).map((line) => el('p', line))) });
     }
     const contents = el('ol',
-      ...blocks.map((block) => el('li', el('a', { href: '#' + block.id }, block.title))),
-      el('li', el('a', { href: '#sources' }, text.sources)));
-    const sections = [el('nav.mw-toc', { 'aria-label': text.contents }, el('h2', text.contents), contents), ...blocks.map((block) => block.node)];
-    sections.push(sourceSection(!!r));
+      ...blocks.map((block) => el('li', el('a', { href: articleHref(article, block.id) }, block.title))),
+      el('li', el('a', { href: articleHref(article, 'sources') }, text.sources)));
+    const sections = [el('details.mw-toc', el('summary', text.contents), contents), ...blocks.map((block) => block.node)];
+    sections.push(sourceSection(article, r));
     const related = relatedArticles(article);
-    const relatedList = related.length ? el('ul', related.map((item) => el('li', link(item)))) : el('p', text.noResults);
-    const citation = el('sup.wiki-citation', el('a', { href: '#source-note', 'aria-label': text.sourceLabel + ' 1' }, '[1]'));
-    const articleMain = el('div.mw-article-main', el('p.mw-intro', intro, ' ', citation), ...sections);
-    const sidebar = el('aside.mw-sidebar',
-      el('section.mw-card', el('h2', text.more), relatedList));
+    if (internet && article.id === 'app-browser') related.unshift(...['website', 'web-search'].map(articleById));
+    const practice = r?.tryIt ? el('section.mw-practice#try-it', el('h2', text.tryIt), el('p', r.tryIt)) : null;
+    const illustration = window.VOS.wikiIllustrations?.[article.id];
+    const figure = illustration ? el('figure.mw-illustration',
+      el('img', { src: illustration.src, alt: illustration.alt, loading: 'lazy' }),
+      el('figcaption', illustration.title, ' · ', illustration.author, ' · ',
+        externalLink(illustration.licenseUrl, illustration.license))) : null;
+    const articleMain = el('div.mw-article-main', el('p.mw-intro', intro, article.lead ? null : [' ', citation(article, 1)]), figure, practice, ...sections);
+    const sidebar = related.length ? el('aside.mw-sidebar',
+      el('section.mw-card', el('h2', text.more), el('ul', related.map((item) => el('li', link(item)))))) : null;
     const header = el('header.mw-article-heading',
       el('div.mw-title-line', heading, el('span.mw-article-icon', icon(article.icon))),
       el('div.mw-title-meta', groups[article.group]));
-    const content = el('article.mw-body', header, el('div.mw-content', articleMain, sidebar));
+    const content = el('article.mw-body', { dataset: { article: article.id } }, header, el('div.mw-content', articleMain, sidebar));
     removeSearchPreview();
     headerSearch.value = '';
     main.replaceChildren(content);
@@ -193,22 +261,22 @@
     return heading;
   }
 
-  function renderIndex(query = headerSearch.value) {
+  function renderIndex(query, all = false) {
     const results = matchingArticles(query);
     const status = query.trim()
       ? el('p.mw-search-status', { role: 'status' }, text.found + ' · ' + results.length)
       : null;
     const sections = Object.entries(groups).flatMap(([id, label]) => {
-      const items = results.filter((article) => article.group === id);
-      return items.length ? [el('section.mw-index-group',
+      const items = id === 'lessons' && !query.trim() && !all ? [] : results.filter((article) => article.group === id);
+      const overview = !query.trim() && !all;
+      return items.length ? [el('section.mw-index-group', { id: 'group-' + id },
         el('h2', label, el('span', { className: 'mw-count' }, String(items.length))),
-        el('ul', items.map((article) => el('li', link(article)))))] : [];
+        el('ul', (overview ? items.slice(0, 3) : items).map((article) => el('li', link(article)))),
+        overview && items.length > 3 ? el('a.mw-group-more', { href: '#all/' + id }, phrase('Усі статті розділу →', 'All articles in this section →')) : null)] : [];
     });
     const noResults = results.length ? null : el('p.mw-empty', { role: 'status' }, text.noResults);
     const page = el('div.mw-index-page',
-      el('div.mw-welcome', el('h1#firstHeading', { tabindex: '-1' }, text.pageTitle),
-        el('p', text.intro),
-        el('p.mw-help', phrase('Шукай назву або слово з пояснення статті.', 'Search by title or a word in an article.'))),
+      el('div.wiki-welcome', el('h1#firstHeading', { tabindex: '-1' }, query.trim() ? text.results : all ? text.all : text.pageTitle)),
       status, noResults, el('div.mw-index-grid', sections));
     main.replaceChildren(page);
     document.title = text.pageTitle;
@@ -216,27 +284,32 @@
   }
 
   function render(focus) {
-    let id;
-    try {
-      id = decodeURIComponent(window.location.hash.slice(1));
-    } catch {
-      id = '';
-    }
+    const [fragment, detail] = window.location.hash.slice(1).split('/');
+    const id = decodeURIComponentSafe(fragment);
     const article = articleById(id);
-    const heading = article ? renderArticle(article) : renderIndex();
+    const query = id === 'search' ? decodeURIComponentSafe(detail || '') : '';
+    const openArticle = main.querySelector('[data-article]');
+    let heading;
+    removeSearchPreview();
+    if (article) {
+      heading = openArticle?.dataset.article === article.id ? main.querySelector('h1') : renderArticle(article);
+    } else {
+      headerSearch.value = query;
+      heading = renderIndex(query, id === 'all');
+    }
+    const section = article && detail ? document.getElementById(detail) : id === 'all' && detail ? document.getElementById('group-' + detail) : null;
+    if (section && main.contains(section)) {
+      section.scrollIntoView({ block: 'start' });
+      if (focus) {
+        section.tabIndex = -1;
+        section.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (focus) {
       window.scrollTo(0, 0);
       heading.focus({ preventScroll: true });
     }
-  }
-
-  function showIndex() {
-    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
-    removeSearchPreview();
-    headerSearch.value = '';
-    const heading = renderIndex('');
-    headerSearch.focus({ preventScroll: true });
-    return heading;
   }
 
   function removeSearchPreview() {
@@ -246,24 +319,20 @@
 
   function submitSearch(event) {
     event.preventDefault();
-    removeSearchPreview();
     const query = headerSearch.value.trim();
-    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
-    renderIndex(query);
-    const heading = main.querySelector('#firstHeading');
-    heading?.focus({ preventScroll: true });
-    main.scrollIntoView({ block: 'start' });
-    headerSearch.focus({ preventScroll: true });
+    const hash = query ? '#search/' + encodeURIComponent(query) : '#all';
+    if (location.hash === hash) render(true);
+    else location.hash = hash;
   }
 
   $('#wiki-top-search').addEventListener('submit', submitSearch);
   headerSearch.addEventListener('input', () => {
     removeSearchPreview();
-    if (!location.hash) renderIndex();
+    if (!main.querySelector('[data-article]')) renderIndex(headerSearch.value, location.hash === '#all');
     else {
       const results = matchingArticles(headerSearch.value);
       if (headerSearch.value.trim()) {
-        searchPreview = el('div.mw-search-preview',
+        searchPreview = el('div.wiki-search-preview',
           el('span', { role: 'status' }, text.found + ' · ' + results.length),
           results.length ? el('ul', results.slice(0, 5).map((article) => el('li', link(article, 'mw-preview-link'))))
             : el('p', text.noResults));
@@ -271,20 +340,12 @@
       }
     }
   });
-  $('#wiki-all-link').addEventListener('click', (event) => { event.preventDefault(); showIndex(); });
   document.querySelectorAll('.wiki-brand, .wiki-tabs-inner a').forEach((tab) => {
-    tab.addEventListener('click', (event) => { event.preventDefault(); showIndex(); });
+    tab.addEventListener('click', () => {
+      if (tab.hash === location.hash) render(true);
+    });
   });
-  window.addEventListener('hashchange', () => {
-    const fragment = decodeURIComponentSafe(window.location.hash.slice(1));
-    const section = fragment && document.getElementById(fragment);
-    if (section && main.contains(section) && section.tagName !== 'ARTICLE') {
-      section.scrollIntoView({ block: 'start' });
-      return;
-    }
-    removeSearchPreview();
-    render(true);
-  });
+  window.addEventListener('hashchange', () => render(true));
   render(false);
 
   function decodeURIComponentSafe(value) {

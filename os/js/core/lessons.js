@@ -9,6 +9,7 @@
   const PRESETS = [
     { title: tr('Перші кроки'), ids: ['start', 'buttons'] },
     { title: tr('Порядок у файлах'), ids: ['folder', 'order', 'copy'] },
+    { title: tr('Сортуємо файли'), ids: ['sort-by-type', 'sort-by-topic', 'sort-by-year'] },
     { title: tr('Відкрий, упорядкуй і збережи'), ids: ['organize-and-save'] },
     { title: tr('Готуємо виставку'), ids: ['exhibition'] },
   ];
@@ -25,6 +26,11 @@
 
   function read(url) {
     const values = url.searchParams.getAll('lesson');
+    const ids = url.searchParams.getAll('mission');
+    if (ids.length) {
+      const mission = !values.length && ids.length === 1 && VOS.MISSIONS.find((entry) => entry.id === ids[0]);
+      return { lesson: mission ? { title: mission.title, ids: [mission.id], single: true } : null, preview: false, single: true };
+    }
     if (!values.length) return null;
     if (values.length === 1 && values[0].length <= 400) {
       try {
@@ -33,6 +39,14 @@
       } catch (e) { /* Пошкоджене або неповне посилання. */ }
     }
     return { lesson: null, preview: false };
+  }
+
+  function missionLink(id) {
+    const url = new URL(window.location.href);
+    url.hash = '';
+    url.search = '';
+    url.searchParams.set('mission', id);
+    return url.href;
   }
 
   function linkFor(lesson, preview = false) {
@@ -188,6 +202,6 @@
   }
 
   const request = read(new URL(window.location.href));
-  VOS.lessons = { request, openBuilder };
+  VOS.lessons = { request, openBuilder, missionLink };
   VOS.apps.register({ id: 'lessons', name: 'Створити урок', icon: 'books', color: '#0e7490', category: 'computer', hidden: true, desc: tr('Для вчителя: добірка завдань і посилання для учнів'), launch });
 })();
