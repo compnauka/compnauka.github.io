@@ -137,7 +137,6 @@
     if (!xOffset && !yOffset) return;
     const positions = moving.map((icon) => ({ ...icon, x: icon.x + xOffset, y: icon.y + yOffset }));
     if (positions.some((rect) => occupied.some((other) => overlaps(rect, other)))) {
-      toast(tr('Тут уже є значок. Вибери вільне місце.'), 'info');
       return;
     }
     fs.positionDesktop(positions);
@@ -189,12 +188,22 @@
       e.stopPropagation();
       const w = VOS.wm.get(win.id);
       if (!w) return;
+      const big = w.maximized || w.snapped;
+      // Це меню рятує вікно, яке «втекло» за край екрана: «Розгорнути» повертає його на видноту
       VOS.ui.menu(e.clientX, e.clientY - 10, [
-        { label: w.minimized ? tr('Показати') : tr('Згорнути'), icon: w.minimized ? 'arrow-up' : 'minus', action: () => (w.minimized ? VOS.wm.restore(w.id) : VOS.wm.minimize(w.id)) },
-        { label: tr('Закрити вікно'), icon: 'x', danger: true, action: () => VOS.wm.close(w.id) },
+        { label: w.minimized ? tr('Показати') : tr('Згорнути'), icon: w.minimized ? 'arrow-up' : 'minus', hint: 'task-minimize', action: () => (w.minimized ? VOS.wm.restore(w.id) : VOS.wm.minimize(w.id)) },
+        w.resizable && !VOS.isCompact() ? {
+          label: big ? tr('Відновити') : tr('Розгорнути'), icon: big ? 'squares' : 'square', hint: big ? 'task-restore' : 'task-maximize',
+          action: () => {
+            if (w.minimized) VOS.wm.restore(w.id);
+            if (big) VOS.wm.restore(w.id); else VOS.wm.maximize(w.id);
+            VOS.wm.focus(w.id);
+          },
+        } : null,
+        { label: tr('Закрити вікно'), icon: 'x', danger: true, hint: 'task-close', action: () => VOS.wm.close(w.id) },
         { sep: true },
         VOS.explain.appItem(w.app),
-      ]);
+      ], { target: 'taskbar-button', app: w.app, winId: w.id });
     });
     taskList.append(b);
     b.animate([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'none', opacity: 1 }], 160);
@@ -422,7 +431,7 @@
   }
 
   /* ---------- Меню програм (у Windows — «Пуск») ---------- */
-  const QUICK_APPS = ['explorer', 'notepad', 'paint', 'calculator', 'browser', 'missions'];
+  const QUICK_APPS = ['explorer', 'notepad', 'paint', 'calculator', 'browser'];
 
   function appButton(a, cls = 'start-app') {
     return el('button.' + cls, { type: 'button', dataset: { app: a.id, hint: 'start-' + a.id }, title: a.desc || a.name, on: { click: () => { closeStart(); VOS.apps.launch(a.id); } } },
@@ -434,10 +443,9 @@
       type: 'button', title: tr('Створити ярлик на робочому столі'),
       'aria-label': tr('Створити ярлик на робочому столі: ') + app.name,
       on: { click: () => {
-        const link = fs.ensureDesktopAppLink(app.id);
+        fs.ensureDesktopAppLink(app.id);
         closeStart();
         startBtn.focus();
-        toast(tr('Ярлик «') + fs.label(link) + tr('» на робочому столі.'), 'link');
       } },
     }, VOS.icon('link'));
     return el('div.start-app-row', appButton(app), shortcut);
@@ -456,7 +464,7 @@
       const groups = el('div.start-groups');
       body.append(el('h3.start-h', tr('Швидкий доступ')), pinned, el('h3.start-h', tr('Усі програми')), groups);
       VOS.apps.CATEGORIES.forEach((c) => {
-        const apps = VOS.apps.list(c.id);
+        const apps = VOS.apps.list(c.id).filter((app) => app.id !== 'missions');
         if (!apps.length) return;
         const summary = el('summary', el('span.start-cat-icon', VOS.icon(c.icon)),
           el('span.start-cat-name', c.name), VOS.icon('chevron-right', undefined, 'start-cat-arrow'));
@@ -496,8 +504,7 @@
       VOS.ui.menu(r.left, r.top - 150, [
         { label: tr('Вимкнути'), icon: 'power', hint: 'power-off', action: () => VOS.session.powerOff() },
         { label: tr('Перезавантажити'), icon: 'refresh', action: () => VOS.session.restart() },
-        { label: tr('Завершити урок'), icon: 'users', action: () => VOS.session.finishLesson() },
-        ...VOS.explain.sepAndItem(() => ({ ...VOS.explain.kind('power') })),
+        ...(!VOS.store.temporary ? [{ label: tr('Вийти'), icon: 'user', action: () => VOS.session.signOut() }] : []),
       ], { target: 'power' });
       e.stopPropagation();
     });
@@ -506,6 +513,7 @@
       el('label.start-search-wrap', VOS.icon('search'), search),
       body,
       el('div.start-bottom',
+        el('button.start-link', { type: 'button', dataset: { hint: 'start-missions' }, on: { click: () => { closeStart(); VOS.apps.launch('missions'); } } }, VOS.icon('star'), ' ', VOS.apps.name('missions')),
         el('button.start-link', { type: 'button', on: { click: () => { closeStart(); VOS.apps.launch('explorer', { folder: 'docs' }); } } }, VOS.icon('books'), tr(' Документи')),
         el('button.start-link', { type: 'button', on: { click: () => { closeStart(); VOS.apps.launch('settings'); } } }, VOS.icon('settings'), tr(' Налаштування')),
         el('button.start-link', { type: 'button', on: { click: () => { closeStart(); VOS.apps.launch('help'); } } }, VOS.icon('help'), tr(' Довідка')))
@@ -563,14 +571,12 @@
       e.stopPropagation();
       VOS.ui.menu(e.clientX, e.clientY - 10, [
         { label: tr('Відкрити меню'), icon: 'logo', action: () => { if (!startMenu.classList.contains('open')) toggleStart(); } },
-        ...VOS.explain.sepAndItem(() => ({ ...VOS.explain.kind('start') })),
       ], { target: 'start-button' });
     });
     $('#taskbar').addEventListener('contextmenu', (e) => {
       e.preventDefault();
       VOS.ui.menu(e.clientX, e.clientY - 10, [
         { label: tr('Показати робочий стіл'), icon: 'monitor', action: () => { closeStart(); VOS.wm.minimizeAll(); bus.emit('desktop:show', {}); } },
-        ...VOS.explain.sepAndItem(() => ({ ...VOS.explain.kind('taskbar') })),
       ], { target: 'taskbar' });
     });
     document.addEventListener('pointerdown', (e) => {

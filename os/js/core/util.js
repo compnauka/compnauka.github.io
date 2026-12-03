@@ -204,7 +204,6 @@
     singleClick: false,
     showExt: false, // позначка з типом файла (.txt, .png) на значках
     sounds: true,
-    helperAuto: false, // Совеня не відкривається сам: учень спершу досліджує вільно
   };
   const settings = {
     data: { ...DEFAULT_SETTINGS },

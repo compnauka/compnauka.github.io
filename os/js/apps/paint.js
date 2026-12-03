@@ -340,7 +340,6 @@
       dirty = revision !== saveVersion;
       refreshTitle();
       saveDraft?.(true);
-      VOS.toast(tr('Малюнок збережено: ') + savedNode.name, 'save');
       bus.emit('paint:save', { node: savedNode, winId: win.id });
       return true;
     }

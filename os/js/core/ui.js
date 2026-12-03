@@ -442,8 +442,7 @@
       n.type === 'file' && fs.ext(n.name) === 'zip' ? { label: tr('Розпакувати'), icon: 'archive', hint: 'extract-zip', action: () => VOS.transfer.extractZip(id) } : null,
       n.type !== 'link' && !prot ? { label: tr('Створити ярлик на столі'), icon: 'link', hint: 'create-shortcut', action: () => {
         try {
-          const shortcut = fs.createShortcut(id);
-          VOS.toast(tr('Ярлик «') + shortcut.name + tr('» на робочому столі.'), 'link');
+          fs.createShortcut(id);
         } catch (e) { VOS.dialog.error(e.message); }
       } } : null,
       { sep: true },

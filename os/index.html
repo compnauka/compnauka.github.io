@@ -4,25 +4,25 @@
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="frame-src 'self' https://ravlyk.org https://blockly.games">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <title>Віконце — навчальна операційна система для початкової школи | Комп'ютерна наука</title>
-  <meta name="description" content="Віконце — віртуальна операційна система для учнів 1–4 класів. Вчимося працювати з вікнами, файлами, папками й кошиком на комп'ютері, планшеті чи телефоні. Із завданнями та підказками.">
+  <title>Віконце — робочий стіл у браузері</title>
+  <meta name="description" content="Робочий стіл із файлами та програмами. Пишіть, малюйте й упорядковуйте роботи на комп’ютері, планшеті чи телефоні. У меню є завдання для самостійної роботи й уроків.">
   <meta name="theme-color" content="#2563eb">
   <link rel="icon" href="favicon.svg?v=2" type="image/svg+xml">
   <link rel="canonical" href="https://os.itnauka.org/">
-  <meta property="og:title" content="Віконце — навчальна ОС для початкової школи">
-  <meta property="og:description" content="Вчимося працювати з комп'ютером просто в браузері: вікна, файли, папки, кошик, завдання з підказками.">
+  <meta property="og:title" content="Віконце — робочий стіл у браузері">
+  <meta property="og:description" content="Відкривайте програми, пишіть, малюйте й зберігайте свої файли у Віконці.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/os.css?v=20261202-menu">
-  <link rel="stylesheet" href="css/files.css">
-  <link rel="stylesheet" href="css/notepad.css?v=20261202-editors">
-  <link rel="stylesheet" href="css/paint.css?v=20261202-editors">
-  <link rel="stylesheet" href="css/commander.css?v=20261202-polish">
-  <link rel="stylesheet" href="css/browser.css">
-  <link rel="stylesheet" href="css/xray.css">
-  <link rel="stylesheet" href="css/lessons.css">
-  <link rel="stylesheet" href="css/flowchart.css">
+  <link rel="stylesheet" href="css/os.css?v=9ff783bf08">
+  <link rel="stylesheet" href="css/files.css?v=f372d15474">
+  <link rel="stylesheet" href="css/notepad.css?v=5e7e4f4509">
+  <link rel="stylesheet" href="css/paint.css?v=6d7e7c90eb">
+  <link rel="stylesheet" href="css/commander.css?v=8327f7910f">
+  <link rel="stylesheet" href="css/browser.css?v=75a0faba65">
+  <link rel="stylesheet" href="css/xray.css?v=15c72f86dd">
+  <link rel="stylesheet" href="css/lessons.css?v=b234c4d44a">
+  <link rel="stylesheet" href="css/flowchart.css?v=07e79dfa42">
 </head>
 <body>
   <!-- Завантаження -->
@@ -39,7 +39,6 @@
       <div class="login-brand">
         <span class="login-logo" data-ico="logo" aria-hidden="true"></span>
         <h1 data-i18n>Віконце</h1>
-        <p data-i18n>У чарівний комп’ютерний світ</p>
       </div>
       <form id="login-form" class="login-form">
         <div class="login-languages" role="group" aria-label="Мова інтерфейсу" data-i18n-attrs="aria-label">
@@ -52,15 +51,15 @@
             <span class="login-language-check" data-ico="check" aria-hidden="true"></span>
           </button>
         </div>
-        <button class="btn btn-primary btn-big" type="submit"><span id="login-start-label" data-i18n>Почати урок</span></button>
-        <button class="btn login-new-lesson" id="login-new-lesson" type="button" data-i18n hidden>Почати новий урок</button>
+        <button class="btn btn-primary btn-big" type="submit"><span id="login-start-label" data-i18n>Увійти</span></button>
       </form>
+      <div id="login-lesson-context" hidden></div>
       <details id="login-teacher" class="login-teacher">
         <summary data-i18n>Для вчителя</summary>
         <div class="login-teacher-body">
           <button id="login-create-lesson" class="btn" type="button" data-i18n>Створити урок</button>
+          <button id="login-clear-workspace" class="btn" type="button" data-i18n hidden>Очистити робоче місце</button>
           <div id="login-teacher-context" hidden></div>
-          <p data-i18n>Роботи зберігаються в цьому браузері до завершення уроку. Перед передачею комп’ютера іншому учневі завершіть урок у меню.</p>
           <a href="https://itnauka.org/" data-i18n>← на itnauka.org</a>
         </div>
       </details>
@@ -70,7 +69,6 @@
 
   <!-- Вимкнено -->
   <div id="off" class="screen off" hidden>
-    <div class="off-praise" hidden><span data-ico="star"></span> <span data-i18n>Молодець! Ти правильно вимкнув комп'ютер.</span></div>
     <p data-i18n>Комп'ютер вимкнено.</p>
     <button class="power-on" type="button" aria-label="Увімкнути" data-ico="power" data-i18n-attrs="aria-label"></button>
     <small data-i18n>Натисни, щоб увімкнути</small>
@@ -91,7 +89,6 @@
     <div id="task-list" class="task-list"></div>
     <div class="tray">
       <button id="pocket-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="Кишеня: тут лежить те, що ти скопіював" aria-label="Кишеня (буфер обміну)" data-i18n-attrs="title aria-label"><span class="pocket-box"><span class="pocket-ico" data-ico="pocket"></span><span class="pocket-slot"></span><span class="pocket-op" hidden></span></span></button>
-      <button id="helper-btn" type="button" title="Помічник і завдання" aria-label="Помічник і завдання" data-i18n-attrs="title aria-label"><span class="helper-owl" data-ico="owl"></span><span class="helper-count"></span></button>
       <button id="clock" type="button" aria-label="Годинник і календар" data-i18n-attrs="aria-label"><span class="clock-time"></span><span class="clock-date"></span></button>
       <button id="show-desktop" type="button" title="Згорнути все" aria-label="Згорнути все вікна" data-ico="chevron-down" data-i18n-attrs="title aria-label"></button>
     </div>
@@ -101,35 +98,38 @@
 
   <noscript><p style="padding:2rem;font:18px sans-serif">Для роботи «Віконця» потрібно увімкнути JavaScript.</p></noscript>
 
-  <script src="js/core/i18n.js?v=20261202-menu"></script>
-  <script src="js/core/util.js?v=20261202-session"></script>
-  <script src="js/core/icons.js?v=20261202-disk"></script>
-  <script src="js/core/db.js?v=20261202-session"></script>
-  <script src="js/core/drafts.js?v=20261202-session"></script>
-  <script src="js/core/vfs.js?v=20261202-disk"></script>
-  <script src="js/core/apps.js?v=20261202-menu"></script>
-  <script src="js/core/bridge.js"></script>
-  <script src="js/core/wm.js?v=20261202-layout"></script>
-  <script src="js/core/explain.js?v=20261202-disk"></script>
-  <script src="js/core/ui.js?v=20261202-create"></script>
-  <script src="js/core/dialogs.js?v=20261202-disk"></script>
-  <script src="js/core/transfer.js?v=20261202-disk"></script>
-  <script src="js/core/shell.js?v=20261202-menu"></script>
-  <script src="js/core/xray.js"></script>
-  <script src="js/apps/explorer.js?v=20261202-disk"></script>
-  <script src="js/apps/commander.js?v=20261202-disk"></script>
-  <script src="js/apps/notepad.js?v=20261202-polish"></script>
-  <script src="js/apps/paint.js?v=20261202-editors"></script>
-  <script src="js/apps/calculator.js"></script>
-  <script src="js/apps/photos.js?v=20261202-menu"></script>
-  <script src="js/apps/flowchart.js?v=20261202-session"></script>
-  <script src="js/apps/settings.js?v=20261125-desktop-layout"></script>
-  <script src="js/apps/help.js"></script>
-  <script src="js/apps/browser.js?v=20261125-missions"></script>
-  <script src="js/apps/external.js?v=20261202-registry"></script>
-  <script src="js/data/missions.js?v=20261202-session"></script>
-  <script src="js/core/missions.js?v=20261202-session"></script>
-  <script src="js/core/lessons.js?v=20261125-missions"></script>
-  <script src="js/main.js?v=20261202-session"></script>
+  <script src="js/core/i18n.js?v=0562852cfa"></script>
+  <script src="js/core/util.js?v=d271103de3"></script>
+  <script src="js/core/icons.js?v=bf6a26176e"></script>
+  <script src="js/core/db.js?v=1929b6fc06"></script>
+  <script src="js/core/drafts.js?v=d2ed5d89c6"></script>
+  <script src="js/core/vfs.js?v=42c099782c"></script>
+  <script src="js/core/apps.js?v=88cdf60d78"></script>
+  <script src="js/core/bridge.js?v=c994a8d289"></script>
+  <script src="js/core/wm.js?v=7505f8917b"></script>
+  <script src="js/core/explain.js?v=4b3bd6f595"></script>
+  <script src="js/core/ui.js?v=dadb143d1e"></script>
+  <script src="js/core/dialogs.js?v=5a22ecf444"></script>
+  <script src="js/core/transfer.js?v=f3d1d8d787"></script>
+  <script src="js/core/shell.js?v=6b07c61461"></script>
+  <script src="js/core/xray.js?v=10a9212195"></script>
+  <script src="js/apps/explorer.js?v=f5a9860482"></script>
+  <script src="js/apps/commander.js?v=695a49189e"></script>
+  <script src="js/apps/notepad.js?v=9bd86e71cf"></script>
+  <script src="js/apps/paint.js?v=7715b34947"></script>
+  <script src="js/apps/calculator.js?v=03523e340f"></script>
+  <script src="js/apps/photos.js?v=c167d00543"></script>
+  <script src="js/apps/flowchart.js?v=8739a2e6f0"></script>
+  <script src="js/apps/settings.js?v=028a7d59a7"></script>
+  <script src="js/apps/timemachine.js?v=56562e7b28"></script>
+  <script src="js/apps/help.js?v=4fae89eb6f"></script>
+  <script src="js/apps/browser.js?v=a1236d254b"></script>
+  <script src="js/apps/external.js?v=6c558e1e61"></script>
+  <script src="js/data/missions.js?v=a35dc2503f"></script>
+  <script src="js/core/missionspec.js?v=4923b14214"></script>
+  <script src="js/core/missions.js?v=9e6d48a8ed"></script>
+  <script src="js/core/discoveries.js?v=3d510e3599"></script>
+  <script src="js/core/lessons.js?v=4d391a368a"></script>
+  <script src="js/main.js?v=a76367d235"></script>
 </body>
 </html>

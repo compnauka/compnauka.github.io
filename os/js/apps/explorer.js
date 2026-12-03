@@ -18,6 +18,7 @@
     const history = [folder];
     let hpos = 0;
     let view = 'icons';
+    const imports = new Set();
 
     const btnBack = el('button.tb-btn', { type: 'button', title: tr('Назад'), 'aria-label': tr('Назад') }, VOS.icon('chevron-left'));
     const crumbs = el('nav.ex-crumbs', { 'aria-label': tr('Шлях до папки') });
@@ -54,6 +55,10 @@
       bus.emit('explorer:open', { folder: id, winId: win.id });
     }
 
+    function showStatus(text) {
+      status.textContent = [...imports].some((operation) => operation.folder === folder) ? tr('Додавання файлів…') : text;
+    }
+
     function renderSearch() {
       const query = searchInput.value.trim();
       clearSearch.hidden = !searchInput.value;
@@ -62,7 +67,7 @@
       if (!query) {
         results.replaceChildren();
         const count = fs.children(folder).length;
-        status.textContent = count + ' ' + VOS.plural(count, tr("об'єкт"), tr("об'єкти"), tr("об'єктів")) + (folder === 'trash' && count ? tr(' у кошику') : '');
+        showStatus(count + ' ' + VOS.plural(count, tr("об'єкт"), tr("об'єкти"), tr("об'єктів")) + (folder === 'trash' && count ? tr(' у кошику') : ''));
         return;
       }
 
@@ -84,7 +89,7 @@
         }, VOS.icon('folder-open'), el('span', tr('Відкрити папку')));
         results.append(el('div.ex-result', { dataset: { id: node.id } }, openItem, el('small.ex-result-path', fs.pathString(node.parent)), reveal));
       }
-      status.textContent = tr('Знайдено: ') + matches.length;
+      showStatus(tr('Знайдено: ') + matches.length);
     }
 
     function render() {
@@ -169,6 +174,14 @@
       }),
       bus.on('clipboard:change', () => render()),
       bus.on('settings:showExt', () => render()),
+      bus.on('fs:import-start', (operation) => {
+        imports.add(operation);
+        if (operation.folder === folder) showStatus('');
+      }),
+      bus.on('fs:import-end', (operation) => {
+        imports.delete(operation);
+        if (operation.folder === folder) renderSearch();
+      }),
     ];
 
     const win = VOS.wm.open({

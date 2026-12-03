@@ -37,3 +37,42 @@
 .lesson-result-list { margin: 0 0 8px; padding-left: 1.45em; }
 .lesson-result-list li { margin: 0 0 4px; }
 .lesson-result-list small { display: block; color: var(--muted); }
+
+/* Власні завдання вчителя */
+.lesson-custom-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.lesson-custom-list:empty { display: none; }
+.lesson-editor-host:empty { display: none; }
+.lesson-editor {
+  display: grid;
+  gap: 12px;
+  padding: clamp(8px, 2.5vw, 14px);
+  border: 2px solid var(--accent);
+  border-radius: 12px;
+  background: var(--panel);
+  min-width: 0;
+}
+.lesson-editor .input { width: 100%; min-width: 0; box-sizing: border-box; font-weight: 600; }
+.lesson-editor textarea.input { resize: vertical; font-family: inherit; }
+.lesson-rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; counter-reset: lesson-row; }
+.lesson-rows:empty { display: none; }
+.lesson-row {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-width: 0;
+}
+
+.lesson-row-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.5fr) auto; gap: 6px; align-items: start; }
+.lesson-row-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.lesson-sub { display: grid; gap: 3px; font-weight: 700; font-size: .9rem; min-width: 0; }
+.lesson-errors { margin: 0; padding-left: 1.2em; color: var(--danger); font-weight: 700; font-size: .9rem; }
+.lesson-errors:empty { display: none; }
+.lesson-errors ul { margin: 0; padding-left: 1.2em; }
+.lesson-errors .lesson-note { color: var(--muted); }
+.lesson-builder .btn:disabled { opacity: .5; cursor: default; }
+@media (max-width: 560px) {
+  .lesson-row-grid { grid-template-columns: minmax(0, 1fr) auto; }
+  .lesson-row-grid > select:first-child, .lesson-row-grid > input, .lesson-row-grid > select:nth-child(3) { grid-column: 1 / -1; }
+}

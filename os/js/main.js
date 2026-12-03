@@ -31,16 +31,12 @@
     store.removeProfileData(id);
   }
 
-  function retire(profile, replacement) {
+  function retire(profile) {
     if (classroom()?.id !== profile.id) return false;
     const pending = new Set(store.rawGet('retiredClassrooms', []));
     pending.add(profile.id);
     if (!store.rawSet('retiredClassrooms', [...pending])) throw new Error('Cannot queue classroom removal');
-    if (replacement) {
-      if (!store.rawSet('classroom', replacement)) throw new Error('Cannot save new classroom');
-    } else {
-      store.rawRemove('classroom');
-    }
+    store.rawRemove('classroom');
     return true;
   }
 
@@ -102,10 +98,9 @@
       VOS.shell.closeStart();
       await leave('restart');
     },
-    async finishLesson() {
+    async signOut() {
       VOS.shell.closeStart();
-      if (store.temporary) { await leave('login'); return; }
-      await finishLesson(session.profile);
+      await leave('login');
     },
   };
   VOS.session = session;
@@ -159,10 +154,10 @@
   function lessonLoginNote() {
     if (!lessonRequest) return null;
     if (lessonRequest.single) return el('p.lesson-login-note', lessonRequest.lesson
-      ? [tr('Завдання для тебе: '), el('strong', lessonRequest.lesson.title)]
+      ? [el('strong', lessonRequest.lesson.title), ' · ', tr('Меню → Завдання')]
       : tr('Посилання на завдання пошкоджене або завдання більше не доступне.'));
     return el('p.lesson-login-note', lessonRequest.lesson
-      ? [tr('Урок «'), el('strong', lessonRequest.lesson.title), tr('». Завдання будуть у Совеняти.')]
+      ? [tr('Урок «'), el('strong', lessonRequest.lesson.title), tr('». Відкрийте «Меню» → «Завдання».')]
       : tr('Посилання на урок пошкоджене або містить невідомі завдання.'));
   }
 
@@ -225,12 +220,6 @@
     }
   }
 
-  function renderLessonButtons() {
-    const hasLesson = Boolean(classroom());
-    $('#login-start-label').textContent = hasLesson ? tr('Продовжити урок') : tr('Почати урок');
-    $('#login-new-lesson').hidden = !hasLesson;
-  }
-
   function renderLogin() {
     if (previewProfile) {
       show('boot');
@@ -238,18 +227,21 @@
     }
     const teacher = $('#login-teacher');
     teacher.open = false;
-    const context = $('#login-teacher-context');
-    const notes = [lessonLoginNote(), oldProfiles()].filter(Boolean);
-    context.replaceChildren(...notes);
-    context.hidden = !notes.length;
-    renderLessonButtons();
+    for (const [id, content] of [['#login-lesson-context', lessonLoginNote()], ['#login-teacher-context', oldProfiles()]]) {
+      const context = $(id);
+      context.replaceChildren(...(content ? [content] : []));
+      context.hidden = !content;
+    }
+    const hasWorkspace = Boolean(classroom());
+    $('#login-start-label').textContent = hasWorkspace ? tr('Продовжити') : tr('Увійти');
+    $('#login-clear-workspace').hidden = !hasWorkspace;
     show('login');
   }
 
   function newProfile() {
     return {
       id: VOS.uid('classroom-'),
-      name: tr('Учень'),
+      name: tr('Користувач'),
       avatar: 'owl',
       created: Date.now(),
       lessonSpec: lessonRequest?.lesson || null,
@@ -300,16 +292,16 @@
     }
   }
 
-  async function finishLesson(profile, startNew = false) {
+  async function clearWorkspace(profile) {
     if (!profile || entering || leaving || retiring) return;
     retiring = true;
     try {
       while (store.canWriteProfile(profile.id)) {
-        const action = await VOS.dialog.choice(tr('Після завершення уроку всі його роботи й чернетки буде видалено з цього браузера. Можна спочатку завантажити ZIP-копію.'), [
+        const action = await VOS.dialog.choice(tr('Файли й чернетки цього робочого місця буде видалено з браузера. Перед очищенням можна завантажити ZIP-копію.'), [
           { label: tr('Завантажити роботи'), value: 'export' },
-          { label: tr('Завершити урок'), value: 'finish', danger: true },
+          { label: tr('Очистити'), value: 'finish', danger: true },
           { label: tr('Скасувати'), value: 'cancel' },
-        ], { title: startNew ? tr('Почати новий урок') : tr('Завершити урок'), icon: 'alert' });
+        ], { title: tr('Очистити робоче місце'), icon: 'alert' });
         if (action === 'export') {
           try { await exportLesson(profile); }
           catch (error) {
@@ -319,8 +311,7 @@
           continue;
         }
         if (action !== 'finish') return;
-        const replacement = startNew ? newProfile() : null;
-        const ended = await classroomLock(() => retire(profile, replacement));
+        const ended = await classroomLock(() => retire(profile));
         if (!ended) return;
         if (session.profile) {
           show('login');
@@ -333,8 +324,7 @@
           store.profileId = null;
         }
         const deferred = await retryCleanup();
-        if (replacement) await enter(replacement);
-        else renderLogin();
+        renderLogin();
         if (!deferred || deferred.has(profile.id)) {
           VOS.dialog.alert(tr('Очищення робіт відкладено. Віконце повторить спробу під час наступного запуску.'));
         }
@@ -342,7 +332,7 @@
       }
     } catch (error) {
       console.warn('[session]', error);
-      VOS.dialog.error(tr('Не вдалося завершити урок. Спробуй ще раз.'));
+      VOS.dialog.error(tr('Не вдалося очистити робоче місце. Спробуй ще раз.'));
     } finally {
       retiring = false;
     }
@@ -423,10 +413,8 @@
     session.profile = null;
     store.profileId = null;
     if (where === 'off') {
-      const praise = VOS.missions.lastCompleted === 'shutdown';
       VOS.missions.lastCompleted = null;
       show('off');
-      $('#off .off-praise').hidden = !praise;
     } else if (where === 'restart') {
       boot(openClassroom);
     } else {
@@ -446,7 +434,7 @@
       button.addEventListener('click', () => setLanguage(language));
     });
     $('#login-form').addEventListener('submit', startSession);
-    $('#login-new-lesson').addEventListener('click', () => finishLesson(classroom(), true));
+    $('#login-clear-workspace').addEventListener('click', () => clearWorkspace(classroom()));
     $('#login-create-lesson').addEventListener('click', () => VOS.lessons.openBuilder());
     document.querySelectorAll("[data-ico]").forEach((e) => e.prepend(VOS.icon(e.dataset.ico)));
     VOS.wm.init();

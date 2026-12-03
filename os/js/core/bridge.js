@@ -5,7 +5,7 @@
   'use strict';
   const VOS = window.VOS;
   const { tr } = VOS.i18n;
-  const { fs, bus } = VOS;
+  const { fs, bus, el } = VOS;
 
   const TEXT = ['txt', 'csv', 'html'];
   const IMG = ['png', 'jpg', 'jpeg'];
@@ -84,7 +84,12 @@
     } catch (e) { VOS.dialog.error(e.message); return false; }
     try { await fs.flush(); }
     catch (e) { VOS.dialog.error(tr('Не вдалося зберегти файл. Перевір вільне місце й спробуй ще раз.')); return false; }
-    VOS.toast(tr('Збережено у Віконці: ') + node.name, 'save');
+    let status = win.body.querySelector('.win-frame-status');
+    if (!status) {
+      status = el('div.win-frame-status', { role: 'status' });
+      win.body.append(status);
+    }
+    status.textContent = tr('Збережено у Віконці: ') + node.name;
     bus.emit('app:save', { node, app: win.app });
     return true;
   }

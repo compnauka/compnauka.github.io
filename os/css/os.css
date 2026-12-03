@@ -140,8 +140,6 @@ button:disabled { cursor: default; opacity: .45; }
 .login-language[aria-pressed="true"] .login-language-check { display: inline-flex; }
 @media (max-width: 300px) { .login-languages { grid-template-columns: 1fr; } }
 .login-form .btn { min-height: 48px; }
-.login-form .login-new-lesson { border-color: #94acdb66; background: #14264b; color: #e0ebff; }
-.login-form .login-new-lesson:hover { background: #203863; }
 .login-teacher { margin-top: 14px; }
 .login-teacher > summary { display: list-item; width: max-content; max-width: 100%; margin-inline: auto; padding: 12px 10px; color: #e0ebff; cursor: pointer; }
 .login-teacher > summary:hover { color: #fff; text-decoration: underline; }
@@ -166,7 +164,6 @@ button:disabled { cursor: default; opacity: .45; }
 
 .off { background: #05070d; color: #94a3b8; gap: 12px; }
 .off p { font-size: 1.3rem; margin: 0; }
-.off-praise { color: #ffd43b; font-weight: 800; font-size: 1.2rem; margin-bottom: 1em; }
 .power-on { width: 96px; height: 96px; border-radius: 50%; border: 3px solid #334155; background: #0f172a; color: #22c55e; display: grid; place-items: center; box-shadow: 0 0 30px rgba(34, 197, 94, .25); transition: transform .15s, box-shadow .15s; }
 .power-on:hover { transform: scale(1.06); box-shadow: 0 0 40px rgba(34, 197, 94, .5); }
 
@@ -281,6 +278,9 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 .win.maximized .win-body, .win.snapped .win-body { border-radius: 0; }
 .win-body.has-frame { overflow: hidden; background: #fff; }
 .win-frame { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+.win-body.has-frame:has(.win-frame-status) { display: flex; flex-direction: column; }
+.win-body:has(.win-frame-status) .win-frame { flex: 1; min-height: 0; }
+.win-frame-status { padding: 4px 10px; background: var(--win-bar); color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
 .win-loading { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; background: var(--win-bg); color: var(--muted); font-weight: 700; }
 .wm-busy iframe { pointer-events: none; }
 .wm-busy { cursor: grabbing; }
@@ -318,7 +318,6 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
   --taskbar-mark: #245cba;
   --taskbar-muted: #586a84;
   --taskbar-menu: #e4edfb;
-  --taskbar-notice: #935814;
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 100; height: calc(var(--tb) + env(safe-area-inset-bottom));
   padding: 5px calc(6px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
   display: flex; align-items: center; gap: 6px;
@@ -334,7 +333,6 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
   --taskbar-mark: #9cc5ff;
   --taskbar-muted: #a6b6ce;
   --taskbar-menu: #263954;
-  --taskbar-notice: #ffd43b;
 }
 #start-btn {
   height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 14px 0 8px; border-radius: 12px;
@@ -362,9 +360,6 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 .tray { display: flex; align-items: center; gap: 4px; height: 100%; flex: none; }
 .tray > button { height: 100%; min-width: 44px; border: 0; border-radius: 10px; background: transparent; padding: 0 8px; font-weight: 700; }
 .tray > button:hover, .tray > button.active { background: var(--taskbar-hover); }
-#helper-btn { display: flex; align-items: center; gap: 4px; font-size: .85rem; }
-#helper-btn .helper-owl { display: inline-flex; }
-#helper-btn .helper-owl .ic { width: 30px; height: 30px; }
 #clock { display: flex; flex-direction: column; justify-content: center; line-height: 1.15; text-align: right; }
 .clock-time { font-size: 1rem; font-weight: 800; }
 .clock-date { font-size: .72rem; opacity: .8; }
@@ -460,7 +455,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 .start-shortcut:hover, .start-shortcut:focus-visible { background: var(--hover); color: var(--text); }
 .app-tile.sm { width: 36px; height: 36px; flex: none; }
 .start-empty { padding: 10px; color: var(--muted); }
-.start-bottom { display: flex; border-top: 1px solid var(--line); padding: 6px; gap: 4px; }
+.start-bottom { display: flex; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 6px; gap: 4px; }
 .start-link { flex: 1; border: 0; background: transparent; border-radius: 10px; padding: 10px 4px; font-weight: 700; font-size: .85rem; }
 .start-link:hover { background: var(--hover); }
 
@@ -680,11 +675,6 @@ body.theme-dark .set-nav-btn.active { color: #93b4ff; }
 
 /* ---------- Довідка, завдання, грамота ---------- */
 .app-help, .app-missions { padding: 16px; }
-.help-hero, .ms-hero { display: flex; gap: 14px; align-items: center; padding: 14px; border-radius: 16px; background: linear-gradient(135deg, #fff3bf, #d0ebff); color: #1e293b; margin-bottom: 14px; }
-.help-hero > .ic, .ms-owl .ic { width: 64px; height: 64px; flex: none; }
-.ms-owl { display: inline-flex; flex: none; }
-.help-hero p, .ms-hero p { margin: 4px 0 8px; }
-.ms-hero > div { flex: 1; }
 .help-list { display: flex; flex-direction: column; gap: 6px; }
 .help-item { border: 1px solid var(--line); border-radius: 12px; }
 .help-item summary { cursor: pointer; list-style: none; padding: 12px 14px; font-weight: 800; display: flex; align-items: center; gap: 10px; }
@@ -699,18 +689,20 @@ body.theme-dark .set-nav-btn.active { color: #93b4ff; }
 .ms-entry { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ms-entry > .ms-card { flex: 1; }
 .ms-share { align-self: flex-start; }
-.ms-card.done { border-color: #fab005; background: color-mix(in srgb, #fff3bf 45%, var(--win-bg)); }
-.ms-num { position: absolute; top: 10px; right: 12px; font-weight: 800; color: var(--muted); }
+.ms-share-status { color: var(--muted); margin: 0 0 8px; }
+.ms-share-status:empty { margin: 0; }
 .ms-ico { font-size: 34px; }
 .ms-card small { color: var(--muted); }
-.ms-star { margin-top: auto; padding-top: 6px; font-weight: 800; color: #e67700; }
+.ms-star { margin-top: auto; padding-top: 6px; font-weight: 700; color: var(--ok); }
+.ms-discoveries { margin-top: 18px; }
+.ms-discoveries > summary { cursor: pointer; width: max-content; font-weight: 700; }
 .app-cert { padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: center; background: var(--win-bar); min-height: 100%; }
 .certificate { width: 100%; max-width: 560px; background: #fffdf3; color: #3d2c00; border: 10px double #f0b400; border-radius: 12px; padding: 24px; text-align: center; font-family: var(--font); }
 .certificate h1 { margin: 0; font-size: 2.6rem; letter-spacing: .12em; color: #c27c00; }
 .certificate h2 { margin: .2em 0; font-size: 1.8rem; }
 .cert-top { color: #f0b400; }
 .cert-name .ic { width: 1.3em; height: 1.3em; vertical-align: -.25em; }
-.cert-list .ic, .ms-star .ic, .hp-m-star .ic { width: 18px; height: 18px; vertical-align: -3px; }
+.cert-list .ic, .ms-star .ic { width: 18px; height: 18px; vertical-align: -3px; }
 .cert-sign .ic { vertical-align: middle; }
 .cert-list { list-style: none; padding: 0; columns: 2; font-size: .85rem; text-align: left; margin: 12px auto; max-width: 440px; }
 .cert-date, .cert-sign { margin: 4px 0; font-weight: 700; }
@@ -722,38 +714,28 @@ body.theme-dark .set-nav-btn.active { color: #93b4ff; }
 .hp-owl .ic { width: 32px; height: 32px; }
 .hp-x .ic { width: 16px; height: 16px; stroke-width: 2.5; }
 .hp-steps li .ic { width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; }
-.hp-m-ico { display: inline-flex; color: var(--accent); }
-.hp-m-ico .ic, .hp-mtitle .ic { width: 20px; height: 20px; }
+.hp-mtitle .ic { width: 20px; height: 20px; }
 .hp-title { flex: 1; }
 .hp-x { width: 34px; height: 34px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .5); font-weight: 800; }
 .hp-x:hover { background: #fff; }
-.helper.collapsed .hp-body { display: none; }
 .hp-body { padding: 12px 14px 14px; overflow-y: auto; }
 .hp-say { margin: 0 0 10px; line-height: 1.4; }
-.hp-feedback, .hp-audio-status { margin: 0 0 10px; line-height: 1.4; }
-.hp-feedback:empty, .hp-audio-status:empty { display: none; }
+.hp-feedback, .hp-audio-status, .hp-hint-text { margin: 0 0 10px; line-height: 1.4; }
+.hp-feedback:empty, .hp-audio-status:empty, .hp-hint-text:empty { display: none; }
 .hp-say.big { font-size: 1.12rem; font-weight: 800; }
-.hp-say.pop { animation: popin .35s ease-out; }
-@keyframes popin { 0% { transform: scale(.9); opacity: 0; } 60% { transform: scale(1.04); } }
 .hp-mtitle { font-weight: 800; color: var(--muted); }
 .hp-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
-.hp-list { display: flex; flex-direction: column; gap: 4px; }
-.hp-mission { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--win-bg); text-align: left; font-weight: 700; }
-.hp-mission:hover { border-color: var(--accent); background: var(--hover); }
-.hp-mission.done { opacity: .75; }
-.hp-m-ico { font-size: 20px; }
-.hp-m-title { flex: 1; }
-.hp-m-star { color: #e67700; }
 .hp-all summary { cursor: pointer; color: var(--muted); font-weight: 700; font-size: .9rem; }
 .hp-steps { margin: 6px 0 0; padding-left: 22px; font-size: .9rem; }
 .hp-steps li { margin: 4px 0; color: var(--muted); }
 .hp-steps li.done { color: var(--ok); }
 .hp-steps li.current { color: var(--text); font-weight: 800; }
 .hp-done { text-align: center; }
-.hp-bigstar { animation: popin .5s ease-out; }
 .hp-done .hp-actions { justify-content: center; }
 .hint-ring { position: fixed; z-index: 9700; pointer-events: none; border: 4px solid #ffd43b; border-radius: 14px; box-shadow: 0 0 0 4px rgba(255, 212, 59, .45), 0 0 24px 6px rgba(255, 212, 59, .7); opacity: 0; transition: opacity .2s; }
 .hint-ring.show { opacity: 1; animation: pulse 1s ease-in-out infinite; }
+.hp-solo { display: flex; align-items: center; gap: 6px; font-weight: 700; color: #b7791f; }
+
 @keyframes pulse { 50% { box-shadow: 0 0 0 10px rgba(255, 212, 59, .15), 0 0 30px 10px rgba(255, 212, 59, .5); } }
 
 /* =========================================================================
@@ -770,7 +752,7 @@ body.theme-dark .set-nav-btn.active { color: #93b4ff; }
   .win-max, .rs { display: none !important; }
   .win-btn { width: 46px; height: 40px; }
   .win-body { border-radius: 0; }
-  .start-label, .task-title, .clock-date, .helper-count { display: none; }
+  .start-label, .task-title, .clock-date { display: none; }
   #start-btn { width: 44px; justify-content: center; padding: 0; }
   .task-btn { flex: 0 0 44px; min-width: 44px; justify-content: center; padding: 0 0 3px; }
   .start-menu { left: 0; right: 0; bottom: calc(var(--tb) + env(safe-area-inset-bottom)); width: auto; max-height: none; top: 0; border-radius: 0; border: 0; }
@@ -795,7 +777,6 @@ body.theme-dark .set-nav-btn.active { color: #93b4ff; }
   .set-nav-name { white-space: nowrap; }
   .set-content { padding: 12px 14px 20px; }
   .menubar-btn { padding: 6px 8px; }
-  .help-hero > .ic, .ms-owl .ic { width: 48px; height: 48px; }
   .cert-list { columns: 1; }
 }
 @media (pointer: coarse) {
@@ -850,17 +831,11 @@ body.theme-dark .help-ico, body.theme-dark .hp-m-ico { color: #93b4ff; }
 .ms-ico { display: inline-flex; color: var(--accent); }
 .ms-ico .ic { width: 34px; height: 34px; }
 .about-logo > .ic { width: 60px; height: 60px; }
-.hp-bigstar .ic { width: 72px; height: 72px; }
 .start-tile .app-tile .ic { width: 28px; height: 28px; }
 .app-tile.sm .ic { width: 21px; height: 21px; }
-.off-praise .ic { width: 24px; height: 24px; vertical-align: -5px; }
 .cal-head .btn-icon { display: grid; place-items: center; }
 .cal-head .btn-icon .ic { width: 18px; height: 18px; }
 .start-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; font-size: .82rem; }
-/* Завдання триває, а помічника сховано — ледь помітна крапка на кнопці Совеня */
-#helper-btn { position: relative; }
-#helper-btn.mission-on::after { content: ''; position: absolute; top: 9px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--taskbar-notice); box-shadow: 0 0 0 2px var(--taskbar-bg); }
-.hp-free { margin: 2px 0 8px; font-size: .82rem; color: var(--muted); }
 
 /* Значки робочого столу й кнопка «Дії» мають лежати ПІД вікнами програм (#windows має z-index: 1) */
 .desk-icons { z-index: 0; }
@@ -881,21 +856,19 @@ body.theme-dark .help-ico, body.theme-dark .hp-m-ico { color: #93b4ff; }
 .cert-top .ic { width: 64px; height: 64px; }
 .cert-sign .ic { width: 32px; height: 32px; }
 
-/* Трей: Кишеня, Совеня й годинник — однакові кнопки на одній осі */
-#pocket-btn, #helper-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; padding: 0 6px; }
+/* Трей */
+#pocket-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; padding: 0 6px; }
 #pocket-btn .pocket-box { width: 32px; height: 32px; }
 #pocket-btn .pocket-ico .ic { width: 32px; height: 32px; }
-#helper-btn .helper-owl { width: 32px; height: 32px; align-items: center; justify-content: center; }
-#helper-btn .helper-owl .ic { width: 32px; height: 32px; }
 @media (max-width: 700px), (max-height: 480px) {
-  #pocket-btn, #helper-btn { min-width: 44px; }
+  #pocket-btn { min-width: 44px; }
 }
 @media (max-width: 380px) {
   #taskbar { gap: 1px; padding-inline: calc(1px + env(safe-area-inset-left)) calc(1px + env(safe-area-inset-right)); }
   .task-list { gap: 3px; }
   .tray { gap: 1px; }
-  #pocket-btn, #helper-btn { padding: 0 4px; }
-  #pocket-btn .pocket-box, #pocket-btn .pocket-ico .ic, #helper-btn .helper-owl, #helper-btn .helper-owl .ic { width: 28px; height: 28px; }
+  #pocket-btn { padding: 0 4px; }
+  #pocket-btn .pocket-box, #pocket-btn .pocket-ico .ic { width: 28px; height: 28px; }
   #clock { padding: 0; align-items: center; }
   .clock-time { font-size: .875rem; font-variant-numeric: tabular-nums; }
 }
@@ -936,3 +909,37 @@ body.theme-dark .help-ico, body.theme-dark .hp-m-ico { color: #93b4ff; }
 @media (max-width: 429px) {
   .desk-icons { --desk-columns: 4; }
 }
+
+/* «Мої відкриття»: наклейки за перші самостійні дії (кольори змінних працюють і в темній темі) */
+.disc-section { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.disc-section h3 { margin: 0 0 8px; font-size: 1rem; }
+.disc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.disc-card {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px;
+  min-height: 78px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--win-bg); color: var(--text); font: inherit; font-size: .78rem; line-height: 1.15; text-align: center; cursor: pointer;
+}
+.disc-card .disc-ico { display: inline-flex; align-items: center; justify-content: center; min-height: 28px; }
+.disc-card.found { border-color: var(--accent); background: var(--accent-soft); }
+.disc-card.found .disc-ico { color: var(--accent); }
+.disc-card.locked { color: var(--muted); border-style: dashed; }
+.disc-card.locked .disc-ico { font-size: 1.5rem; font-weight: 800; opacity: .6; }
+.disc-card:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.disc-text { margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--hover); color: var(--text); font-size: .9rem; }
+.disc-text[hidden] { display: none; }
+
+/* ---------- Точки відновлення ---------- */
+.app-timemachine { padding: 16px 18px; overflow: auto; height: 100%; box-sizing: border-box; }
+.app-timemachine .tm-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.app-timemachine .tm-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--border, rgba(0,0,0,.15)); border-radius: 10px; }
+.app-timemachine .tm-info { display: grid; gap: 2px; min-width: 0; }
+.app-timemachine .tm-info small { opacity: .7; }
+.disc-left { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: .95em; color: var(--muted, #667); }
+
+/* ---------- Завислі вікна («Програма не відповідає») ---------- */
+.win.frozen { cursor: wait; }
+.win.frozen .win-titlebar { cursor: default; }
+.win.frozen .win-title { color: var(--muted); font-style: italic; }
+.win.frozen .win-body::after { content: ''; position: absolute; inset: 0; z-index: 5; background: color-mix(in srgb, var(--win-bg, #fff) 55%, transparent); }
+.win.frozen .win-body::before { content: ''; position: absolute; z-index: 6; left: 50%; top: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px; box-sizing: border-box; border-radius: 50%; border: 4px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .win.frozen .win-body::before { animation-duration: 2.4s; } }

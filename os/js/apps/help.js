@@ -27,10 +27,7 @@
   function launch() {
     const list = el('div.help-list');
     TOPICS.forEach((t) => list.append(el('details.help-item', el('summary', el('span.help-ico', VOS.icon(t.icon)), t.title), el('p', t.text))));
-    const root = el('div.app-help',
-      el('div.help-hero', VOS.icon('owl', 64), el('div', el('b', tr('Привіт! Я Совеня.')), el('p', tr('Тут коротко пояснено, як працювати з комп\'ютером. Хочеш потренуватися? Відкрий «Завдання».')),
-        el('button.btn.btn-primary', { type: 'button', on: { click: () => VOS.apps.launch('missions') } }, VOS.icon('star'), tr(' Відкрити завдання')))),
-      list);
+    const root = el('div.app-help', list);
     return VOS.wm.open({ app: 'help', singleton: 'help', title: tr('Довідка'), icon: 'help', content: root, width: 620, height: 520, minWidth: 300, minHeight: 260 });
   }
 

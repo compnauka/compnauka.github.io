@@ -6,6 +6,7 @@
   const { el, $, bus, store } = VOS;
 
   let active = null; // { m, step, ctx }
+  let preparing = false; // іде setup() місії
   let panel, ring, hintTarget, ringTimer = null, ringRaf = null;
   let lesson = null;
   let speech = null;
@@ -15,25 +16,22 @@
 
   const progress = () => store.get('progress', {});
   const isDone = (id) => !!progress()[id];
-  const available = () => VOS.MISSIONS.filter((m) => !(m.desktopOnly && VOS.isCompact()));
+  // Власні завдання вчителя (m.custom) видно лише всередині його уроку; у вільному списку, зірочках і грамоті їх немає.
+  const available = () => VOS.MISSIONS.filter((m) => !(m.desktopOnly && VOS.isCompact()) && (!m.custom || !!lesson?.ids.includes(m.id)));
   const doneCount = () => available().filter((m) => isDone(m.id)).length;
 
-  function markDone(id) {
+  function markDone(id, hints = 0) {
     const p = progress();
-    p[id] = { ts: Date.now() };
+    p[id] = { ts: Date.now(), hints };
     store.set('progress', p);
-    updateBadge();
-  }
-
-  function updateBadge() {
-    const b = $('#helper-btn .helper-count');
-    if (b) b.textContent = lesson && !panel.hidden ? lessonDoneCount() + '/' + lesson.ids.length : '';
   }
 
   const lessonDoneCount = () => lesson.results.filter((status) => status === 'done').length;
 
   function lessonKey(spec) {
-    return spec ? JSON.stringify([spec.single ? null : spec.title, spec.ids]) : null;
+    if (!spec) return null;
+    const base = [spec.single ? null : spec.title, spec.ids];
+    return JSON.stringify(spec.custom?.length ? [...base, spec.custom] : base);
   }
 
   function saveRun() {
@@ -45,7 +43,7 @@
       lessonKey: lessonKey(lessonSpec),
       lessonExited,
       lesson: lesson && { index: lesson.index, results: [...lesson.results] },
-      active: active && { id: active.m.id, step: active.step, state, draftId },
+      active: active && { id: active.m.id, step: active.step, state, draftId, hints: active.hints || 0 },
     });
   }
 
@@ -57,9 +55,8 @@
     const ctx = { state: { ...saved.state } };
     delete ctx.state.win;
     if (draft) ctx.state.win = draft.id;
-    active = { m, ctx, step: m.resumeStep?.(saved.step, ctx.state, !!draft) ?? 0 };
+    active = { m, ctx, step: m.resumeStep?.(saved.step, ctx.state, !!draft) ?? 0, hints: Number.isInteger(saved.hints) ? saved.hints : 0 };
     skipSatisfiedSteps();
-    openPanel();
     if (active.step >= m.steps.length) complete();
     else {
       // Чернетка відкривається після входу, тому зберігаємо попередній крок до її відновлення.
@@ -76,7 +73,6 @@
     const draft = VOS.wm.list().find((win) => win.restoredDraft && win.draftId === saved.draftId);
     if (draft) VOS.wm.focus(draft.id);
     restoreMission(saved, draft || null);
-    updateMissionDot();
   }
 
   /* ---------- Підсвічування ---------- */
@@ -104,14 +100,7 @@
     hintTarget = null;
   }
 
-  function showHint() {
-    if (!active) return;
-    const step = active.m.steps[active.step];
-    const target = resolve(step.hint, active.ctx);
-    if (!target) {
-      VOS.toast(step.tip || tr('Уважно прочитай завдання — у тебе все вийде!'), 'bulb', 4500);
-      return;
-    }
+  function ringAround(target) {
     if (!ring) { ring = el('div.hint-ring', { 'aria-hidden': 'true' }); document.body.append(ring); }
     hideRing();
     hintTarget = target;
@@ -126,7 +115,22 @@
     ring.classList.add('show');
     follow();
     ringTimer = setTimeout(hideRing, 6000);
-    if (step.tip) VOS.toast(step.tip, 'bulb', 4500);
+  }
+
+  function showHint() {
+    if (!active) return;
+    const step = active.m.steps[active.step];
+    const target = resolve(step.hint, active.ctx);
+    active.hints = (active.hints || 0) + 1;
+    if (target) ringAround(target);
+    else hideRing();
+    updateMessage('.hp-hint-text', step.tip || (target ? '' : tr('На екрані немає елемента для підсвічування.')));
+    saveRun();
+  }
+
+  /** Ціль поточної підказки (для автотестів і перевірки підсвічування). */
+  function hintTargetNow() {
+    return active ? resolve(active.m.steps[active.step].hint, active.ctx) : null;
   }
 
   /* ---------- Хід завдання ---------- */
@@ -138,6 +142,7 @@
     stopSpeech();
     active = null;
     const ctx = { state: {} };
+    preparing = true; // дії підготовки (створення файлів, кошик, зависання) — не дослідження дитини
     try {
       if (m.setup) m.setup(ctx);
     } catch (e) {
@@ -145,11 +150,12 @@
       VOS.dialog.error(tr('Не вдалося підготувати завдання. Спробуй почати його ще раз.'));
       render();
       return false;
+    } finally {
+      preparing = false;
     }
     active = { m, step: 0, ctx };
     skipSatisfiedSteps();
     openPanel();
-    updateMissionDot();
     saveRun();
     bus.emit('mission:start', { id });
     if (active.step >= m.steps.length) complete();
@@ -174,7 +180,6 @@
     stopSpeech();
     hideRing();
     saveRun();
-    updateMissionDot();
     render();
   }
 
@@ -185,7 +190,7 @@
     const detail = data || {};
     let ok = false;
     try {
-      active.m.observe?.(type, detail, active.ctx);
+      active.m.observe?.(type, detail, active.ctx, active.step);
       ok = !!(step.ready?.(active.ctx) || step.check?.(type, detail, active.ctx));
     } catch (e) { console.error(e); }
     if (!ok) {
@@ -205,8 +210,8 @@
     if (active.step >= active.m.steps.length) complete();
     else {
       saveRun();
-      if (!panel.hidden && !panel.classList.contains('collapsed')) VOS.sound.play('step');
-      render(true);
+      if (!panel.hidden) VOS.sound.play('step');
+      render();
     }
   }
 
@@ -232,32 +237,21 @@
 
   function complete() {
     const m = active.m;
-    const first = !isDone(m.id);
-    markDone(m.id);
+    const hints = active.hints || 0;
+    markDone(m.id, hints);
     active = null;
-    const showing = !panel.hidden && !panel.classList.contains('collapsed');
+    const showing = !panel.hidden;
     if (showing) VOS.sound.play('win');
     bus.emit('mission:done', { id: m.id });
     VOS.missions.lastCompleted = m.id;
-    updateMissionDot();
     if (lesson) {
       lesson.results[lesson.index] = 'done';
       if (lesson.index === lesson.ids.length - 1) lesson.index++;
       saveRun();
-      updateBadge();
       render();
     } else {
       saveRun();
-      if (showing) renderDone(m, first);
-    }
-  }
-
-  /** Крапка на кнопці Совеня: завдання триває, навіть коли панель схована. */
-  function updateMissionDot() {
-    const b = $('#helper-btn');
-    if (b) {
-      b.classList.toggle('mission-on', !!active || !!lesson);
-      b.setAttribute('aria-label', lesson ? tr('Совеня: урок від учителя') : tr('Помічник і завдання'));
+      if (showing) renderDone(m);
     }
   }
 
@@ -276,7 +270,6 @@
     lessonExited = true;
     lesson = null;
     stop();
-    updateBadge();
   }
 
   function showLessonStage() {
@@ -291,14 +284,13 @@
     }
     if (lesson.index < lesson.ids.length && lesson.results[lesson.index] !== 'done') start(lesson.ids[lesson.index]);
     else { saveRun(); render(); }
-    updateBadge();
   }
 
   function lessonContext() {
     const title = VOS.lessons?.request?.preview ? tr('Перегляд учня · ') + lesson.title : lesson.title;
     const skipped = lesson.results.filter((status) => status === 'skipped').length;
     const status = tr('Виконано ') + lessonDoneCount() + tr(' з ') + lesson.ids.length;
-    return el('div.lesson-context', el('b', title), el('small', status + (skipped ? tr(' · пропущено ') + skipped : '')));
+    return el('div.lesson-context', el('b', title), lesson.single ? null : el('small', status + (skipped ? tr(' · пропущено ') + skipped : '')));
   }
 
   function lessonSummary() {
@@ -321,7 +313,8 @@
 
     const done = lesson.results[current] === 'done';
     return el('div.hp-body', lessonContext(),
-      el('p.hp-say.big', done ? tr('Завдання «') + titles[current] + tr('» виконано!') : tr('Почнімо завдання «') + titles[current] + '».'),
+      done ? el('p.hp-say.big', tr('Завдання «') + titles[current] + tr('» виконано!'))
+        : lesson.single ? null : el('p.hp-say.big', titles[current]),
       el('div.hp-actions',
         el('button.btn.btn-primary', { type: 'button', on: { click: () => {
           if (done) lesson.index++;
@@ -332,25 +325,16 @@
   /* ---------- Панель помічника ---------- */
   function openPanel() {
     panel.hidden = false;
-    panel.classList.remove('collapsed');
-    $('#helper-btn').classList.add('active');
-    updateBadge();
   }
   function closePanel() {
     panel.hidden = true;
     stopSpeech();
-    $('#helper-btn').classList.remove('active');
     hideRing();
-    updateBadge();
-  }
-  function togglePanel() {
-    if (panel.hidden) { openPanel(); render(); } else closePanel();
   }
 
   function head(title) {
     return el('div.hp-head',
       el('span.hp-owl', VOS.icon('owl')), el('b.hp-title', title),
-      el('button.hp-x', { type: 'button', title: tr('Згорнути помічника'), 'aria-label': tr('Згорнути помічника'), on: { click: () => panel.classList.toggle('collapsed') } }, VOS.icon('chevron-down')),
       el('button.hp-x', { type: 'button', title: active ? tr('Сховати (завдання продовжиться)') : tr('Сховати'), 'aria-label': tr('Сховати помічника'), on: { click: closePanel } }, VOS.icon('x')));
   }
 
@@ -366,7 +350,43 @@
     speech = null;
   }
 
-  function speechButton(id, index, touchVariant) {
+  /** Голос браузера для мови інтерфейсу, якщо він є (запасний шлях для кроків без запису). */
+  function browserVoice() {
+    if (!window.speechSynthesis) return null;
+    const prefix = lang === 'en' ? 'en' : 'uk';
+    return speechSynthesis.getVoices().find((voice) => voice.lang.toLowerCase().startsWith(prefix)) || null;
+  }
+  // Голоси завантажуються не одразу: коли з'являться, перемальовуємо панель, щоб показати кнопку.
+  window.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (active) render(); });
+
+  /** Повертає «програвач» із методом pause() або null, якщо озвучити нема чим. */
+  function speechSource(id, index, touchVariant, recorded, text) {
+    if (lang === 'uk' && recorded) {
+      return () => new Audio('audio/missions/' + id + '/' + (index + 1) + (touchVariant ? '-touch' : '') + '.mp3');
+    }
+    const voice = browserVoice();
+    if (!voice) return null;
+    return () => {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+      utterance.rate = 0.9;
+      const player = new EventTarget();
+      player.pause = () => speechSynthesis.cancel();
+      player.play = () => new Promise((resolve, reject) => {
+        utterance.onstart = resolve;
+        utterance.onend = () => player.dispatchEvent(new Event('ended'));
+        utterance.onerror = (event) => { if (event.error !== 'interrupted' && event.error !== 'canceled') reject(event); };
+        speechSynthesis.cancel();
+        speechSynthesis.speak(utterance);
+      });
+      return player;
+    };
+  }
+
+  function speechButton(id, index, touchVariant, recorded, text) {
+    const create = speechSource(id, index, touchVariant, recorded, text);
+    if (!create) return null;
     const listen = tr('Озвучити крок');
     const control = el('button.btn.hp-audio', { type: 'button', 'aria-pressed': 'false', on: { click: () => {
       const reset = () => {
@@ -374,7 +394,7 @@
         control.setAttribute('aria-pressed', 'false');
       };
       if (speech) { stopSpeech(); reset(); return; }
-      const audio = new Audio('audio/missions/' + id + '/' + (index + 1) + (touchVariant ? '-touch' : '') + '.mp3');
+      const audio = create();
       updateMessage('.hp-audio-status', '');
       speech = audio;
       control.textContent = tr('Зупинити озвучення');
@@ -393,11 +413,11 @@
     } } }, listen);
     return control;
   }
-  async function copyMissionLink(mission) {
+  async function copyMissionLink(mission, status) {
     const href = VOS.lessons.missionLink(mission.id);
     try {
       await navigator.clipboard.writeText(href);
-      VOS.toast(tr('Посилання на завдання скопійовано.'), 'link');
+      status.textContent = tr('Посилання на завдання скопійовано.');
     } catch {
       VOS.dialog.modal(({ content, foot, close }) => {
         const field = el('input.input', { type: 'url', readonly: true, value: href, 'aria-label': tr('Посилання на завдання') });
@@ -408,21 +428,12 @@
     }
   }
 
-  function render(animate) {
+  function render() {
     if (!panel || panel.hidden) return;
     panel.innerHTML = '';
     if (!active) {
-      if (lesson) {
-        panel.append(head(tr(lesson.single ? 'Завдання' : 'Урок')), lessonSummary());
-        return;
-      }
-      const list = el('div.hp-list');
-      available().forEach((m) => list.append(el('button.hp-mission' + (isDone(m.id) ? '.done' : ''), { type: 'button', on: { click: () => start(m.id) } },
-        el('span.hp-m-ico', VOS.icon(m.icon)), el('span.hp-m-title', m.title), el('span.hp-m-star', isDone(m.id) ? VOS.icon('st-star') : VOS.icon('star')))));
-      panel.append(head(tr('Совеня')),
-        el('div.hp-body',
-          el('p.hp-say', doneCount() ? tr('Обери наступне завдання. Ти вже маєш ') + doneCount() + ' ' + VOS.plural(doneCount(), tr('зірочку'), tr('зірочки'), tr('зірочок')) + '!' : tr('Привіт, ') + VOS.session.profile.name + tr('! Я допоможу тобі навчитися працювати з комп\'ютером. Обери завдання:')),
-          list));
+      if (lesson) panel.append(head(tr(lesson.single ? 'Завдання' : 'Урок')), lessonSummary());
+      else closePanel();
       return;
     }
     const { m, step } = active;
@@ -436,68 +447,75 @@
     const doneN = m.steps.slice(0, step).filter(stepAvailable).length;
     const instruction = stepText(cur, active.ctx);
     const body = el('div.hp-body',
-      lesson ? lessonContext() : null,
+      lesson && !lesson.single ? lessonContext() : null,
       el('div.hp-mtitle', VOS.icon(m.icon), ' ', m.title),
       el('div.meter.small', el('span', { style: { width: Math.round((doneN / total) * 100) + '%' } })),
-      el('p.hp-say.big' + (animate ? '.pop' : ''), instruction),
+      el('p.hp-say.big', instruction),
       cur.status ? el('p.hp-say.hp-status', { role: 'status' }, cur.status(active.ctx)) : null,
       el('p.hp-feedback', { role: 'status' }),
+      el('p.hp-hint-text', { role: 'status' }),
       el('p.hp-audio-status', { role: 'status' }),
       el('div.hp-actions',
-        el('button.btn.btn-primary', { type: 'button', on: { click: showHint } }, VOS.icon('bulb'), tr(' Підказка')),
-        speechButton(m.id, step, touchMQ.matches && !!cur.touchText),
+        el('button.btn.btn-primary.hp-hint', { type: 'button', on: { click: showHint } }, VOS.icon('bulb'), ' ', tr('Показати де')),
+        // Записи є лише українською і лише для незмінених кроків; інакше — голос браузера, якщо він є.
+        speechButton(m.id, step, touchMQ.matches && !!cur.touchText, cur.recorded !== false, instruction),
         el('button.btn', { type: 'button', 'aria-label': tr('Почати завдання спочатку'), on: { click: () => start(m.id) } }, tr('Спочатку')),
         el('button.btn', { type: 'button', on: { click: lesson ? exitLesson : stop } }, tr(lesson ? (lesson.single ? 'Вийти із завдання' : 'Вийти з уроку') : 'Припинити'))),
-      lesson ? null : el('p.hp-free', tr('Можна сховати Совеня й досліджувати самостійно — завдання зарахується, щойно ти все зробиш.')),
       el('details.hp-all', el('summary', tr('Усі кроки (') + doneN + tr(' з ') + total + ')'), steps));
     panel.append(head(tr('Завдання')), body);
   }
 
-  function renderDone(m, first) {
+  function renderDone(m) {
     openPanel();
     panel.innerHTML = '';
     const next = nextMission(m.id);
-    panel.append(head(tr('Молодець!')),
+    panel.append(head(tr('Завдання')),
       el('div.hp-body.hp-done',
-        el('div.hp-bigstar', VOS.icon('st-star', 72)),
         el('p.hp-say.big', tr('Завдання «') + m.title + tr('» виконано!')),
-        el('p.hp-say', first ? tr('Ти отримуєш зірочку. Уже ') + doneCount() + tr(' з ') + available().length + '.' : tr('Чудове повторення!')),
         el('div.hp-actions',
           next ? el('button.btn.btn-primary', { type: 'button', on: { click: () => start(next.id) } }, VOS.icon(next.icon), tr(' Далі: ') + next.title) : null,
           !next ? el('button.btn.btn-primary', { type: 'button', on: { click: certificate } }, VOS.icon('trophy'), tr(' Отримати грамоту')) : null,
-          el('button.btn', { type: 'button', on: { click: () => render() } }, tr('До списку')))));
+          el('button.btn', { type: 'button', on: { click: () => { closePanel(); launchApp(); } } }, tr('До списку')))));
   }
 
   /* ---------- Програма «Завдання» ---------- */
   function launchApp() {
-    if (lesson) {
+    if (lesson || active) {
       openPanel();
       render();
       return null;
     }
+    const [existing] = VOS.wm.byApp('missions');
+    if (existing) {
+      if (existing.minimized) VOS.wm.restore(existing.id);
+      else VOS.wm.focus(existing.id);
+      return existing;
+    }
     const root = el('div.app-missions');
-    const render = () => {
+    const renderCatalog = () => {
+      const discoveriesOpen = !!root.querySelector('.ms-discoveries')?.open;
       root.innerHTML = '';
       const all = available();
-      const d = doneCount();
-      root.append(
-        el('div.ms-hero', el('span.ms-owl', VOS.icon('owl', 64)),
-          el('div', el('b', tr('Завдання від Совеня')), el('p', tr('Виконуй завдання й збирай зірочки. Якщо щось не виходить — натисни «Підказка».')),
-            el('div.meter', el('span', { style: { width: Math.round((d / all.length) * 100) + '%' } })),
-            el('small', tr('Зірочок: ') + d + tr(' з ') + all.length))),
-        d === all.length ? el('button.btn.btn-primary.ms-cert', { type: 'button', on: { click: certificate } }, VOS.icon('trophy'), tr(' Отримати грамоту')) : '');
+      if (doneCount() === all.length) {
+        root.append(el('button.btn.ms-cert', { type: 'button', on: { click: certificate } }, VOS.icon('trophy'), tr(' Отримати грамоту')));
+      }
+      const shareStatus = el('p.ms-share-status', { role: 'status' });
       const grid = el('div.ms-grid');
-      all.forEach((m, i) => grid.append(el('div.ms-entry',
-        el('button.ms-card' + (isDone(m.id) ? '.done' : ''), { type: 'button', on: { click: () => { start(m.id); win.close(); } } },
-          el('span.ms-num', String(i + 1)), el('span.ms-ico', VOS.icon(m.icon)), el('b', m.title), el('small', m.desc), el('span.ms-star', isDone(m.id) ? [VOS.icon('st-star'), tr(' Виконано')] : [VOS.icon('star'), tr(' Почати')])),
-        el('button.btn.ms-share', { type: 'button', 'aria-label': tr('Копіювати посилання на завдання: ') + m.title, on: { click: () => copyMissionLink(m) } },
+      all.forEach((m) => grid.append(el('div.ms-entry',
+        el('button.ms-card', { type: 'button', on: { click: () => { if (start(m.id)) win.close(); } } },
+          el('span.ms-ico', VOS.icon(m.icon)), el('b', m.title), el('small', m.desc), isDone(m.id) ? el('span.ms-star', VOS.icon('check'), tr(' Виконано')) : null),
+        el('button.btn.ms-share', { type: 'button', 'aria-label': tr('Копіювати посилання на завдання: ') + m.title, on: { click: () => copyMissionLink(m, shareStatus) } },
           VOS.icon('link'), tr('Посилання')))));
-      root.append(grid);
+      root.append(shareStatus, grid);
       if (VOS.MISSIONS.some((m) => m.desktopOnly) && VOS.isCompact()) root.append(el('p.set-note', tr('Деякі завдання з перетягуванням вікон доступні лише на великому екрані.')));
+      const disc = VOS.discoveries?.panelSection();
+      if (disc) root.append(el('details.ms-discoveries', { open: discoveriesOpen }, el('summary', tr('Відкриття')), disc));
     };
-    const off = bus.on('mission:done', render);
+    const offDisc = bus.on('discovery:found', renderCatalog);
+    const offDone = bus.on('mission:done', renderCatalog);
+    const off = () => { offDisc(); offDone(); };
     const win = VOS.wm.open({ app: 'missions', singleton: 'missions', title: tr('Завдання'), icon: 'star', content: root, width: 760, height: 540, minWidth: 320, minHeight: 300, onClose: off });
-    render();
+    renderCatalog();
     return win;
   }
 
@@ -530,9 +548,8 @@
 
   function init() {
     panel = $('#helper');
-    $('#helper-btn').addEventListener('click', togglePanel);
     bus.on('*', onEvent);
-    // Без активного завдання помічник не заважає: ховається, щойно учень відкрив програму
+    // Підсумок завдання ховається, коли відкривається інша програма.
     bus.on('win:open', ({ app }) => { if (!active && !lesson && app !== 'missions' && !panel.hidden) closePanel(); });
     VOS.compactMQ.addEventListener && VOS.compactMQ.addEventListener('change', () => {
       if (active && active.m.desktopOnly && VOS.isCompact()) {
@@ -548,7 +565,6 @@
           render();
         }
       }
-      updateBadge();
     });
     touchMQ.addEventListener && touchMQ.addEventListener('change', () => render());
   }
@@ -558,10 +574,14 @@
     pendingDraft = null;
     lesson = null;
     closePanel();
-    updateMissionDot();
   }
 
   function onLogin(spec = VOS.lessons?.request?.lesson) {
+    // Власні завдання v2 реєструємо до відновлення запущеного завдання; без них — очищаємо старі.
+    if (spec?.v === 2) {
+      spec = VOS.missionSpec.validateLesson(spec);
+      VOS.missionSpec.register(spec?.custom || []);
+    } else VOS.missionSpec.register([]);
     onLeave();
     lessonSpec = spec || null;
     const record = store.get('missionRun', null);
@@ -575,24 +595,9 @@
       lesson.index = stage.index;
       lesson.results = [...stage.results];
     }
-    if (restoreMission(saved?.active)) { updateMissionDot(); return; }
-    updateMissionDot();
-    if (lesson) {
-      if (lesson.single || lesson.index > 0 || lesson.results[0]) { openPanel(); render(); }
-      else closePanel();
-      return;
-    }
-    updateBadge();
-    // Вільне дослідження за замовчуванням: Совеня не вискакує сам. Лише один раз тихо підказуємо, де він.
-    if (VOS.settings.get('helperAuto') && doneCount() < available().length) {
-      openPanel();
-      render();
-      if (VOS.isCompact()) panel.classList.add('collapsed');
-    } else {
-      closePanel();
-    }
+    restoreMission(saved?.active);
   }
 
   VOS.apps.register({ id: 'missions', name: 'Завдання', icon: 'star', color: '#fab005', category: 'computer', desc: tr('Навчальні завдання від Совеня'), launch: launchApp });
-  VOS.missions = { init, onLogin, onLeave, afterDraftRestore, start, stop, showHint, certificate, get active() { return active; }, lastCompleted: null, doneCount, available };
+  VOS.missions = { init, onLogin, onLeave, afterDraftRestore, start, stop, showHint, hintTarget: hintTargetNow, certificate, get active() { return active; }, get preparing() { return preparing; }, lastCompleted: null, doneCount, available };
 })();

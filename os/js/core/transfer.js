@@ -253,7 +253,6 @@
       if (!entries.length) { VOS.dialog.alert(tr('Папка «') + n.name + tr('» порожня — завантажувати нічого.'), { title: tr('Порожня папка'), icon: 'folder' }); return; }
       downloadBlob(makeZip(entries), safeName(n.name + '.zip'));
     }
-    VOS.toast(tr('Завантажено на комп\'ютер: ') + n.name + (n.type === 'folder' ? '.zip' : ''), 'download');
     bus.emit('fs:export', { node: n });
   }
 
@@ -287,7 +286,6 @@
     const d = new Date();
     const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     downloadBlob(makeZip(entries), safeName(tr('Віконце — ') + profile.name + ' — ' + stamp + '.zip'));
-    VOS.toast(tr('Копію всіх робіт завантажено'), 'save');
     bus.emit('fs:export-all', {});
   }
 
@@ -370,7 +368,6 @@
       folder.parent = archive.parent;
       folder.name = fs.uniqueName(folder.parent, name);
       fs.addNodes([folder, ...created]);
-      VOS.toast(tr('Розпаковано в папку «') + folder.name + '».', 'archive');
       bus.emit('fs:extract', { fileId, folderId: folder.id });
       if (skipped.length) VOS.dialog.alert(tr('Пропущено: ') + skipped.slice(0, 8).join(', '), { title: tr('Розпаковано частково'), icon: 'archive' });
       return folder;
@@ -386,6 +383,16 @@
   async function importFiles(files, target, { restore = false, keepArchive = false } = {}) {
     target = target && fs.get(target) && fs.get(target).type === 'folder' && !fs.isInTrash(target) && target !== 'trash' ? target : 'docs';
     if (target === 'root') target = 'docs';
+    const operation = { folder: target };
+    bus.emit('fs:import-start', operation);
+    try {
+      return await importInto(files, target, { restore, keepArchive });
+    } finally {
+      bus.emit('fs:import-end', operation);
+    }
+  }
+
+  async function importInto(files, target, { restore, keepArchive }) {
     const profileRoot = fs.get('root');
     const created = [], skipped = [], tooBig = [];
     for (const f of Array.from(files)) {
@@ -422,7 +429,6 @@
     }
     const added = ready.filter((n) => n.type === 'file').length;
     if (added) {
-      VOS.toast(tr('Додано ') + added + ' ' + VOS.plural(added, tr('файл'), tr('файли'), tr('файлів')) + tr(' у «') + fs.label(fs.get(target)) + '»', 'upload');
       bus.emit('fs:import', { count: added, folder: target });
     }
     const notes = [];

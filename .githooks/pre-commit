@@ -1,5 +1,6 @@
 #!/bin/sh
-# Тримає CACHE_VERSION у service-worker.js Диво-Пазла в актуальному стані.
+# Тримає CACHE_VERSION у service-worker.js Диво-Пазла в актуальному стані,
+# а також версії ?v= у os/index.html (Віконце).
 #
 # Браузер помічає оновлення PWA лише коли змінюється сам файл воркера, тому
 # після правки styles.css чи js/*.js версію треба перештампувати. Цей хук
@@ -12,6 +13,27 @@
 GAME_DIR="games/dyvo-pazzle"
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
+
+# Віконце: версія кожного css/js в os/index.html — хеш вмісту файла.
+os_staged=$(git diff --cached --name-only --diff-filter=ACMRD -- os/css os/js)
+if [ -n "$os_staged" ]; then
+    os_dirty=$(git diff --name-only -- os/css os/js os/index.html)
+    if [ -n "$os_dirty" ]; then
+        echo "pre-commit: у Віконці є незастейджені зміни, версії не проставлено." >&2
+        echo "$os_dirty" | sed 's/^/  /' >&2
+        echo "Додайте їх до коміту (git add) або приберіть, і повторіть." >&2
+        exit 1
+    fi
+    if ! command -v node >/dev/null 2>&1; then
+        echo "pre-commit: node не знайдено, версії Віконця не проставлено." >&2
+        exit 1
+    fi
+    node os/tools/stamp-versions.mjs || exit 1
+    if ! git diff --quiet -- os/index.html; then
+        git add os/index.html || exit 1
+        echo "pre-commit: версії файлів Віконця оновлено, os/index.html додано до коміту."
+    fi
+fi
 
 # Нічого з гри не комітиться — хук не втручається.
 staged=$(git diff --cached --name-only --diff-filter=ACMRD -- "$GAME_DIR")

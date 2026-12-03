@@ -155,7 +155,6 @@
         await fs.flush();
         if (!fs.get(saved.id)) throw new Error();
         id = saved.id;
-        VOS.toast(tr('Малюнок збережено: ') + saved.name, 'save');
       } catch {
         VOS.dialog.error(tr('Не вдалося зберегти копію. Спробуй менший розмір або перевір вільне місце.'));
       } finally {

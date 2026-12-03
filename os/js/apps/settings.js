@@ -64,7 +64,6 @@
       el('p.set-note', tr('На планшеті й телефоні значки завжди відкриваються одним дотиком, а меню — утриманням пальця.')),
       el('h2', tr('Інше')),
       toggle(tr('Звуки'), 'sounds', tr('Короткі звуки під час роботи')),
-      toggle(tr('Відкривати Совеня під час входу'), 'helperAuto', tr('Інакше Совеня чекає на кнопці внизу праворуч, а ти досліджуєш вільно')),
     ];
   }
 
@@ -88,7 +87,6 @@
       const v = name.value.trim();
       if (!v) { name.value = VOS.session.profile.name; return; }
       VOS.session.updateProfile({ name: v });
-      VOS.toast(tr("Ім'я змінено"), 'user');
     };
     name.addEventListener('change', saveName);
     return [el('h2', tr("Ім'я")), name, el('h2', tr('Аватар')), av];
@@ -123,6 +121,8 @@
       el('h2', tr('Відновити з копії')),
       el('p.set-note', tr('Вибери архів, який раніше завантажив з Віконця. Файли повернуться у свої папки (нічого не зітреться, а файли, які вже є, не задвояться).')),
       el('button.btn', { type: 'button', on: { click: () => VOS.transfer.pickAndImport('docs', { restore: true, accept: '.zip,application/zip' }) } }, VOS.icon('upload'), tr(' Відновити з архіву…')),
+      el('h2', tr('Точки відновлення')),
+      el('button.btn', { type: 'button', on: { click: () => VOS.apps.launch('timemachine') } }, VOS.icon('clock'), ' ', tr('Відкрити точки відновлення')),
       el('h2', tr('Окремі файли')),
       el('ul.set-list',
         el('li', VOS.icon('download'), ' ', el('b', tr('На комп\'ютер:')), tr(' права кнопка на файлі чи папці → «Завантажити на комп\'ютер».')),
@@ -136,8 +136,7 @@
 
   function pageAbout(rerender) {
     return [
-      el('div.about-logo', VOS.icon('logo', 60), el('div', el('b', tr('Віконце')), el('small', tr('Навчальна операційна система · версія 1.1')))),
-      el('p', tr('Віконце працює просто в браузері. Тут можна вчитися працювати з вікнами, файлами й папками без страху щось зламати.')),
+      el('div.about-logo', VOS.icon('logo', 60), el('div', el('b', tr('Віконце')), el('small', tr('Версія 1.1')))),
       el('h2', tr('Пам\'ять')),
       ...memoryBlock(),
       el('p.set-note', tr('Усі файли зберігаються лише в цьому браузері на цьому пристрої. Копію можна зберегти в розділі «Мої роботи».')),
@@ -150,7 +149,6 @@
         settings.load();
         VOS.fs.reset();
         VOS.shell.applyLook();
-        VOS.toast(tr('Віконце повернуто до початкового стану'), 'sparkles');
       } } }, VOS.icon('refresh'), tr(' Скинути файли й налаштування')),
       el('p.set-note', tr('Сайт: ') + 'itnauka.org'),
     ];

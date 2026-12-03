@@ -482,7 +482,6 @@
 
     link('desktop', "Комп'ютер", 'explorer', { folder: 'root' }, { system: true, id: 'link-computer' });
     link('desktop', 'Кошик', 'explorer', { folder: 'trash' }, { system: true, id: 'link-trash' });
-    link('desktop', 'Завдання', 'missions');
     link('desktop', 'Блокнот', 'notepad');
     link('desktop', 'Малюнок', 'paint');
     link('desktop', 'Калькулятор', 'calculator');
@@ -546,18 +545,25 @@
     }
     await loadRaw(exportOnly);
     if (!exportOnly) {
-      migrateNames();
+      migrateDefaults();
       addDefaultBrowserLink();
     }
   }
 
-  /** Оновлення назв зі старих версій: «Мій комп'ютер» → «Комп'ютер». */
-  function migrateNames() {
+  /** Оновлення типових назв і ярликів із попередніх версій. */
+  function migrateDefaults() {
     let touched = false;
     for (const id of ['root', 'link-computer']) {
       if (nodes[id] && nodes[id].name === "Мій комп'ютер") { nodes[id].name = SPECIAL.root.name; touched = true; }
     }
     for (const node of Object.values(nodes)) {
+      // Старий типовий ярлик створювався разом із коренем. Власні ярлики лишаються.
+      if (node.type === 'link' && node.app === 'missions' && node.parent === 'desktop'
+        && node.name === 'Завдання' && !node.args && !node.targetId && !node.desktopPosition
+        && Number.isFinite(node.created) && node.created === nodes.root?.created && node.modified === node.created) {
+        delete nodes[node.id];
+        touched = true;
+      }
       if (node.type === 'link' && node.app === 'browser' && !node.args && node.name === 'Навчальний браузер') {
         node.name = uniqueName(node.parent, VOS.apps.get('browser').sourceName, node.id);
         touched = true;
@@ -634,6 +640,26 @@
     bus.emit('fs:change', { parents: Object.keys(SPECIAL), reset: true });
   }
 
+  /** Повна незалежна копія всіх вузлів (разом із вмістом) — для «Машини часу». */
+  function snapshot() {
+    return Object.values(nodes).map((n) => JSON.parse(JSON.stringify(n)));
+  }
+
+  /** Замінює всі вузли знімком. Збереження саме запише всі відмінні вузли й видалить зайві (порівняння з saved). */
+  function restoreSnapshot(list) {
+    const next = {};
+    (list || []).forEach((n) => { next[n.id] = JSON.parse(JSON.stringify(n)); });
+    if (!valid(next)) throw new Error(tr('Точка відновлення пошкоджена.'));
+    clearUndo();
+    nodes = next;
+    migrateDisk();
+    migrateDefaults();
+    revision++;
+    const task = flushNow();
+    bus.emit('fs:change', { parents: Object.keys(SPECIAL), reset: true });
+    return task;
+  }
+
   /** Додає готові вузли (імпорт). Вузол має містити id, parent, name, type. */
   function addNodes(list) {
     list.forEach(add);
@@ -641,7 +667,7 @@
   }
 
   VOS.fs = {
-    SPECIAL, load, unload, discard, reset, flush: flushNow, addNodes, get backend() { return backend; }, get, label, children, ancestors, pathString, isDescendant, isSpecialFolder, isInTrash, isProtected,
+    SPECIAL, load, unload, discard, reset, snapshot, restoreSnapshot, flush: flushNow, addNodes, get backend() { return backend; }, get, label, children, ancestors, pathString, isDescendant, isSpecialFolder, isInTrash, isProtected,
     ext, baseName, uniqueName, validateName, sizeOf, nameExists, findByName, searchByName,
     createFolder, createFile, createLink, ensureDesktopAppLink, createShortcut, write, rename, move, positionDesktop, copy, trash, restore, deleteForever, emptyTrash,
     undo, undoLabel, beginUndoGroup, endUndoGroup, get canUndo() { return undoHistory.length > 0; },

@@ -7,6 +7,7 @@
   const { tr } = VOS.i18n;
   const DB_NAME = 'vikontse';
   const STORE = 'nodes';
+  const SNAP = 'snapshots'; // «Машина часу»: ключ "snapshot:<профіль>:<n>", поле profile для індексу
   const draftProfile = (profile) => 'drafts:' + profile;
   let dbPromise = null;
 
@@ -15,10 +16,12 @@
     if (!dbPromise) {
       dbPromise = new Promise((resolve, reject) => {
         let req;
-        try { req = indexedDB.open(DB_NAME, 1); } catch (e) { reject(e); return; }
+        try { req = indexedDB.open(DB_NAME, 2); } catch (e) { reject(e); return; }
         req.onupgradeneeded = () => {
-          const s = req.result.createObjectStore(STORE, { keyPath: 'key' });
-          s.createIndex('profile', 'profile');
+          const d = req.result;
+          // Версія 1 мала лише 'nodes'; версія 2 додає 'snapshots' (наявні дані не чіпаємо)
+          if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: 'key' }).createIndex('profile', 'profile');
+          if (!d.objectStoreNames.contains(SNAP)) d.createObjectStore(SNAP, { keyPath: 'key' }).createIndex('profile', 'profile');
         };
         req.onsuccess = () => {
           const db = req.result;
@@ -81,15 +84,37 @@
 
   async function clearProfile(profile) {
     const db = await open();
-    const tx = db.transaction(STORE, 'readwrite');
-    const idx = tx.objectStore(STORE).index('profile');
-    for (const owner of [profile, draftProfile(profile)]) {
-      const req = idx.openKeyCursor(IDBKeyRange.only(owner));
-      req.onsuccess = () => {
-        const c = req.result;
-        if (c) { tx.objectStore(STORE).delete(c.primaryKey); c.continue(); }
-      };
+    const tx = db.transaction([STORE, SNAP], 'readwrite');
+    for (const [name, owners] of [[STORE, [profile, draftProfile(profile)]], [SNAP, [profile]]]) {
+      const os = tx.objectStore(name), idx = os.index('profile');
+      for (const owner of owners) {
+        const req = idx.openKeyCursor(IDBKeyRange.only(owner));
+        req.onsuccess = () => {
+          const c = req.result;
+          if (c) { os.delete(c.primaryKey); c.continue(); }
+        };
+      }
     }
+    await done(tx);
+  }
+
+  /* ---------- Точки відновлення («Машина часу») ---------- */
+  /** Усі точки профілю, від старіших до новіших: { key, n, ts, label, auto, count, nodes }. */
+  async function listSnapshots(profile) {
+    const db = await open();
+    const req = db.transaction(SNAP, 'readonly').objectStore(SNAP).index('profile').getAll(profile);
+    const rows = await new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result || []); req.onerror = () => reject(req.error); });
+    return rows.sort((a, b) => a.n - b.n);
+  }
+
+  /** Додає точку й одразу прибирає зайві (removeKeys) — однією транзакцією. */
+  async function saveSnapshot(profile, rec, removeKeys = []) {
+    const db = await open();
+    if (!VOS.store.canWriteProfile(profile)) throw new Error(tr('Сеанс завершився.'));
+    const tx = db.transaction(SNAP, 'readwrite');
+    const s = tx.objectStore(SNAP);
+    s.put({ ...rec, key: 'snapshot:' + profile + ':' + rec.n, profile });
+    for (const k of removeKeys) s.delete(k);
     await done(tx);
   }
 
@@ -115,5 +140,5 @@
     return false;
   }
 
-  VOS.db = { open, loadProfile, saveNodes, loadDrafts, saveDrafts, clearProfile, estimate, persist };
+  VOS.db = { open, loadProfile, saveNodes, loadDrafts, saveDrafts, clearProfile, listSnapshots, saveSnapshot, estimate, persist };
 })();

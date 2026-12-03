@@ -489,7 +489,6 @@
           saved = content;
           updateTitle();
           saveDraft?.(true);
-          VOS.toast(tr('Збережено: ') + fs.get(fileId).name, 'save');
           return true;
         } catch (error) {
           VOS.dialog.error(error.message || tr('Не вдалося зберегти файл.'));
@@ -510,7 +509,7 @@
         const id = choice.replaceId || fs.createFile(choice.folder, choice.name, data).id;
         if (choice.replaceId) fs.write(id, data);
         await fs.flush();
-        VOS.toast(tr('Збережено: ') + fs.get(id).name, 'save');
+        status.textContent = tr('Збережено: ') + fs.get(id).name;
       } catch (error) {
         VOS.dialog.error(error.message || tr('Не вдалося зберегти файл.'));
       }

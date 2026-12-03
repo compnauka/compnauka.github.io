@@ -83,7 +83,6 @@
       saved = content;
       refresh();
       saveDraft?.(true);
-      VOS.toast(tr('Збережено: ') + savedNode.name, 'save');
       bus.emit('notepad:save', { node: savedNode, winId: win.id });
       return true;
     }

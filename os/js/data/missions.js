@@ -19,6 +19,13 @@
   const nameOf = (ctx, key) => fs().get(ctx.state[key])?.name || ctx.state[key + 'Name'] || '';
   const startApp = (app) => ['[data-hint="start-' + app + '"]', '#start-btn'];
   const winOf = (app, sel) => '.win.active[data-app="' + app + '"] ' + sel;
+  // Як на справжньому комп'ютері: мишкою — права кнопка на самому значку, пальцем — кнопка «Дії» (або утримання).
+  const touchMQ = window.matchMedia('(pointer: coarse)');
+  const menuOn = (item) => (ctx) => touchMQ.matches ? itemActions(item)(ctx) : item(ctx);
+  const bgMenuIn = (area, button) => () => touchMQ.matches ? button : area;
+  const desktopMenu = bgMenuIn('#desk-icons', '[data-hint="desktop-actions"]');
+  const explorerMenu = bgMenuIn(winOf('explorer', '.ex-items'), winOf('explorer', '[data-hint="explorer-actions"]'));
+  // recorded: false — текст кроку змінено після запису озвучення; до нового запису звучить голос браузера.
   const opened = (app) => (t, d) => (t === 'win:open' || t === 'win:focus') && d.app === app;
   const closed = (app) => (t, d) => t === 'win:close' && d.app === app;
   const nameIs = (n, name) => n && n.name.toLocaleLowerCase('uk').trim() === name.toLocaleLowerCase('uk');
@@ -199,7 +206,7 @@
         {
           text: tr('Клацни правою кнопкою на робочому столі. Обери «Створити», а потім «Папку».'),
           touchText: tr('На робочому столі натисни «Дії», потім «Створити» й «Папку».'),
-          hint: ['[data-hint="create-folder"]', '[data-hint="create"]', '[data-hint="desktop-actions"]', '#desk-icons'],
+          hint: ['[data-hint="create-folder"]', '[data-hint="create"]', desktopMenu],
           check: (t, d, ctx) => {
             if (t !== 'fs:create' || d.node.type !== 'folder' || d.node.parent !== 'desktop') return false;
             ctx.state.folder = d.node.id;
@@ -257,25 +264,30 @@
         {
           text: (ctx) => tr('Перетягни файл «') + nameOf(ctx, 'file') + tr('» на «Кошик».'),
           touchText: (ctx) => tr('Біля файла «') + nameOf(ctx, 'file') + tr('» натисни «Дії» → «Видалити».'),
-          hint: ['[data-hint="delete"]', itemActions(itemHint('file')), itemHint('file')],
+          hint: ['[data-hint="delete"]', menuOn(itemHint('file')), itemHint('file')],
           check: fileAction('fs:trash'),
         },
         { text: tr('Відкрий «Кошик» на робочому столі.'), hint: deskItem((n) => n.id === 'link-trash'), ready: () => folderIsOpen('trash'), check: openedFolder('trash') },
         {
-          text: (ctx) => tr('Відкрий «Дії» біля «') + nameOf(ctx, 'file') + tr('» і натисни «Відновити».'),
-          hint: ['[data-hint="restore"]', itemActions(fileInFiles), fileInFiles],
+          text: (ctx) => tr('Клацни правою кнопкою мишки на «{name}» і вибери «Відновити».', { name: nameOf(ctx, 'file') }),
+          touchText: (ctx) => tr('Утримуй палець на «{name}», доки з’являться дії, і вибери «Відновити».', { name: nameOf(ctx, 'file') }),
+          tip: tr('Якщо не виходить, біля файла є кнопка «Дії».'),
+          recorded: false,
+          hint: ['[data-hint="restore"]', menuOn(fileInFiles), fileInFiles],
           ready: ({ state }) => inFolder(state.file, 'desktop'), check: fileAction('fs:restore'),
         },
         {
           text: (ctx) => tr('Знову видали зі столу файл «') + nameOf(ctx, 'file') + '».',
-          tip: tr('Скористайся кнопкою «Дії» біля файла або перетягни його на «Кошик».'),
-          hint: ['[data-hint="delete"]', itemActions(itemHint('file')), itemHint('file')],
+          tip: tr('Перетягни його на «Кошик» або виділи й натисни клавішу Delete.'),
+          hint: ['[data-hint="delete"]', menuOn(itemHint('file')), itemHint('file')],
           check: fileAction('fs:trash'),
         },
         {
-          text: (ctx) => tr('У «Кошику» відкрий «Дії» біля «') + nameOf(ctx, 'file') + tr('» й обери «Видалити назавжди».'),
+          text: (ctx) => tr('У «Кошику» клацни правою кнопкою на «{name}» й обери «Видалити назавжди».', { name: nameOf(ctx, 'file') }),
+          touchText: (ctx) => tr('У «Кошику» утримуй палець на «{name}» й обери «Видалити назавжди».', { name: nameOf(ctx, 'file') }),
           tip: tr('Підтвердь видалення лише цього тренувального файла.'),
-          hint: ['[data-hint="delete-forever"]', itemActions(fileInFiles), fileInFiles, deskItem((n) => n.id === 'link-trash')],
+          recorded: false,
+          hint: ['[data-hint="delete-forever"]', menuOn(fileInFiles), fileInFiles, deskItem((n) => n.id === 'link-trash')],
           check: fileAction('fs:delete'),
         },
       ],
@@ -291,10 +303,12 @@
       steps: [
         {
           text: (ctx) => tr('Перетягни «') + nameOf(ctx, 'file') + tr('» на папку «') + nameOf(ctx, 'folder') + '».',
-          touchText: (ctx) => tr('Перемісти «') + nameOf(ctx, 'file') + tr('» у «') + nameOf(ctx, 'folder') + tr('». У діях файла обери «Вирізати», у діях папки — «Вставити сюди».'),
+          touchText: (ctx) => tr('Утримуй палець на «{file}» і вибери «Вирізати». Потім утримуй палець на папці «{folder}» і вибери «Вставити сюди».', { file: nameOf(ctx, 'file'), folder: nameOf(ctx, 'folder') }),
+          tip: tr('Ще один спосіб: виділи файл, натисни Ctrl+X, відкрий папку й натисни Ctrl+V.'),
+          recorded: false,
           hint: (ctx) => {
             const item = VOS.ui.clipboard?.op === 'cut' && VOS.ui.clipboard.id === ctx.state.file ? itemHint('folder') : itemHint('file');
-            return itemActions(item)(ctx);
+            return touchMQ.matches ? itemActions(item)(ctx) : item(ctx);
           },
           ready: ({ state }) => inFolder(state.file, state.folder),
         },
@@ -346,9 +360,22 @@
       setup: (ctx) => practiceFile(ctx, tr('Тренування — Розклад.txt'), tr('Понеділок: читання, математика, малювання\nВівторок: письмо, природа, фізкультура')),
       observe: (t, d, { state }) => captureCopy(t, d, state, 'docs'),
       steps: [
-        { text: (ctx) => tr('Відкрий «Дії» біля «') + nameOf(ctx, 'file') + tr('» і натисни «Копіювати».'), hint: ['[data-hint="copy"]', itemActions(itemHint('file')), itemHint('file')], ready: ({ state }) => clipboardHas(state.file) || copiedTo(state, 'docs') },
+        {
+          text: (ctx) => tr('Клацни правою кнопкою на «{name}» і вибери «Копіювати».', { name: nameOf(ctx, 'file') }),
+          touchText: (ctx) => tr('Утримуй палець на «{name}» і вибери «Копіювати».', { name: nameOf(ctx, 'file') }),
+          tip: tr('Швидкий спосіб: виділи файл і натисни Ctrl+C.'),
+          recorded: false,
+          hint: ['[data-hint="copy"]', menuOn(itemHint('file')), itemHint('file')],
+          ready: ({ state }) => clipboardHas(state.file) || copiedTo(state, 'docs'),
+        },
         { text: tr('Відкрий «Комп\'ютер», а в ньому — папку «Документи».'), hint: ['.win[data-app="explorer"] [data-hint="place-docs"]', deskLink('explorer')], ready: ({ state }) => folderIsOpen('docs') || copiedTo(state, 'docs') },
-        { text: tr('Угорі у «Документах» натисни «Дії» → «Вставити».'), hint: ['[data-hint="paste"]', winOf('explorer', '[data-hint="explorer-actions"]')], ready: ({ state }) => copiedTo(state, 'docs') && inFolder(state.file, 'desktop'), status: ({ state }) => clipboardHas(state.file) ? '' : tr('Скопіюй початковий файл ще раз, а потім встав у «Документи».') },
+        {
+          text: tr('Клацни правою кнопкою на порожньому місці в «Документах» і вибери «Вставити».'),
+          touchText: tr('У «Документах» утримуй палець на порожньому місці й вибери «Вставити».'),
+          tip: tr('Швидкий спосіб: клацни в папці й натисни Ctrl+V.'),
+          recorded: false,
+          hint: ['[data-hint="paste"]', explorerMenu], ready: ({ state }) => copiedTo(state, 'docs') && inFolder(state.file, 'desktop'), status: ({ state }) => clipboardHas(state.file) ? '' : tr('Скопіюй початковий файл ще раз, а потім встав у «Документи».'),
+        },
       ],
     },
     {
@@ -372,7 +399,13 @@
     {
       id: 'look', icon: 'palette', title: tr('Мій робочий стіл'), desc: tr('Налаштовуємо шпалери й значки.'),
       steps: [
-        { text: tr('На робочому столі натисни «Дії» → «Змінити шпалери…».'), tip: tr('Або відкрий «Меню» → «Налаштування».'), hint: ['[data-hint="bg-wallpaper"]', '[data-hint="desktop-actions"]'], check: opened('settings') },
+        {
+          text: tr('Клацни правою кнопкою на порожньому місці робочого столу й вибери «Змінити шпалери…».'),
+          touchText: tr('Утримуй палець на порожньому місці робочого столу й вибери «Змінити шпалери…».'),
+          tip: tr('Або відкрий «Меню» → «Налаштування».'),
+          recorded: false,
+          hint: ['[data-hint="bg-wallpaper"]', desktopMenu], check: opened('settings'),
+        },
         { text: tr('Вибери шпалери, які тобі подобаються.'), hint: '.win[data-app="settings"] .wp-grid', check: (t) => t === 'settings:wallpaper' },
         { text: tr('Відкрий розділ «Значки й мишка».'), hint: '[data-hint="set-mouse"]', check: (t, d) => t === 'settings:page' && d.page === 'mouse' },
         { text: tr('Зміни розмір значків на робочому столі.'), hint: '.win[data-app="settings"] [data-hint="icons-l"]', check: (t) => t === 'settings:iconSize' },
@@ -416,12 +449,14 @@
       steps: [
         { text: tr('Відкрий «Комп\'ютер», тоді вибери «Документи».'), hint: place('docs'), ready: () => folderIsOpen('docs'), check: openedFolder('docs') },
         {
-          text: (ctx) => tr('Відкрий «Дії» біля «') + nameOf(ctx, 'folder') + tr('» й створи ярлик на робочому столі.'),
-          hint: ['[data-hint="create-shortcut"]', itemActions(itemHint('folder', '.win[data-app="explorer"]'))],
+          text: (ctx) => tr('Клацни правою кнопкою на «{name}» й створи ярлик на робочому столі.', { name: nameOf(ctx, 'folder') }),
+          touchText: (ctx) => tr('Утримуй палець на «{name}» й створи ярлик на робочому столі.', { name: nameOf(ctx, 'folder') }),
+          recorded: false,
+          hint: ['[data-hint="create-shortcut"]', menuOn(itemHint('folder', '.win[data-app="explorer"]'))],
           ready: ({ state }) => !!state.shortcut && inFolder(state.shortcut, 'desktop'),
         },
         { text: tr('Покажи робочий стіл кнопкою «Згорнути все». Відкрий новий значок зі стрілочкою.'), hint: [itemHint('shortcut'), '#show-desktop'], check: (t, d, ctx) => t === 'file:shortcut-open' && d.id === ctx.state.shortcut && d.targetId === ctx.state.folder },
-        { text: tr('Знову покажи робочий стіл. У «Діях» ярлика обери «Видалити».'), hint: ['[data-hint="delete"]', itemActions(itemHint('shortcut')), '#show-desktop'], check: (t, d, ctx) => t === 'fs:trash' && d.node.id === ctx.state.shortcut },
+        { text: tr('Знову покажи робочий стіл. Клацни правою кнопкою на ярлику й обери «Видалити».'), touchText: tr('Знову покажи робочий стіл. Утримуй палець на ярлику й обери «Видалити».'), recorded: false, hint: ['[data-hint="delete"]', menuOn(itemHint('shortcut')), '#show-desktop'], check: (t, d, ctx) => t === 'fs:trash' && d.node.id === ctx.state.shortcut },
         { text: (ctx) => tr('Повернися в «Документи» й відкрий папку «') + nameOf(ctx, 'folder') + tr('». Оригінал на місці!'), hint: [itemHint('folder', '.win.active[data-app="explorer"]'), ...place('docs')], check: (t, d, ctx) => t === 'explorer:open' && d.folder === ctx.state.folder && fs().isInTrash(ctx.state.shortcut) },
       ],
     },
@@ -440,8 +475,10 @@
       },
       steps: [
         {
-          text: (ctx) => tr('На робочому столі відкрий «Дії» біля «') + nameOf(ctx, 'archive') + tr('» й обери «Розпакувати».'),
-          hint: ['[data-hint="extract-zip"]', itemActions(itemHint('archive')), '#show-desktop'],
+          text: (ctx) => tr('На робочому столі клацни правою кнопкою на «{name}» й обери «Розпакувати».', { name: nameOf(ctx, 'archive') }),
+          touchText: (ctx) => tr('На робочому столі утримуй палець на «{name}» й обери «Розпакувати».', { name: nameOf(ctx, 'archive') }),
+          recorded: false,
+          hint: ['[data-hint="extract-zip"]', menuOn(itemHint('archive')), '#show-desktop'],
           check: (t, d, ctx) => {
             if (t !== 'fs:extract' || d.fileId !== ctx.state.archive) return false;
             ctx.state.folder = d.folderId;
@@ -483,11 +520,13 @@
         openImages,
         { text: (ctx) => tr('Знайди листівку через пошук. Введи «') + fileStem(ctx) + tr('» або частину назви.'), hint: searchBox, check: searchImages },
         { text: tr('Біля своєї листівки в результатах натисни «Відкрити папку».'), hint: revealFileHint, check: foundFile },
-        { text: (ctx) => tr('У «Діях» файла «') + nameOf(ctx, 'file') + tr('» обери «Копіювати».'), hint: ['[data-hint="copy"]', itemActions(fileInFiles)], ready: ({ state }) => clipboardHas(state.file) || copiedTo(state, state.folder) },
+        { text: (ctx) => tr('Клацни правою кнопкою на «{name}» й обери «Копіювати».', { name: nameOf(ctx, 'file') }), touchText: (ctx) => tr('Утримуй палець на «{name}» й обери «Копіювати».', { name: nameOf(ctx, 'file') }), recorded: false, hint: ['[data-hint="copy"]', menuOn(fileInFiles), fileInFiles], ready: ({ state }) => clipboardHas(state.file) || copiedTo(state, state.folder) },
         { text: (ctx) => tr('У «Документах» відкрий папку «') + nameOf(ctx, 'folder') + '».', hint: [itemHint('folder', '.win.active[data-app="explorer"]'), ...place('docs')], ready: ({ state }) => folderIsOpen(state.folder) || copiedTo(state, state.folder) },
         {
-          text: tr('Угорі натисни «Дії» → «Вставити». У папці виставки має з’явитися копія.'),
-          hint: ['[data-hint="paste"]', winOf('explorer', '[data-hint="explorer-actions"]')],
+          text: tr('Клацни правою кнопкою на порожньому місці в папці й вибери «Вставити». У папці виставки має з’явитися копія.'),
+          touchText: tr('Утримуй палець на порожньому місці в папці й вибери «Вставити». У папці виставки має з’явитися копія.'),
+          recorded: false,
+          hint: ['[data-hint="paste"]', explorerMenu],
           ready: ({ state }) => copiedTo(state, state.folder) && inFolder(state.file, 'pics'),
         },
       ],
@@ -516,7 +555,8 @@
         { text: (ctx) => tr('Відкрий на робочому столі папку «') + nameOf(ctx, 'folder') + '».', hint: itemHint('folder'), check: (t, d, ctx) => t === 'explorer:open' && d.folder === ctx.state.folder },
         {
           text: ({ state }) => tr('Заміни назву 01 на «') + fs().baseName(state.filename) + tr('». Залиш розширення .txt.'),
-          hint: ['[data-hint="rename"]', itemActions(fileInFiles), fileInFiles],
+          tip: tr('Виділи файл і натисни F2 або клацни на ньому правою кнопкою й обери «Перейменувати».'),
+          hint: ['[data-hint="rename"]', menuOn(fileInFiles), fileInFiles],
           ready: ({ state }) => nameIs(fs().get(state.file), state.filename) && !fs().isInTrash(state.file),
           feedback: (t, d, { state }) => t === 'fs:move' && d.node.id === state.file
             ? tr('Можна спочатку перемістити файл. Перейменуй його в тій папці, де він зараз.')
@@ -601,5 +641,197 @@
         },
       ],
     },
+    /* ---------- «Халепи»: розпізнаємо прості проблеми з програмами й виправляємо їх ---------- */
+    {
+      id: 'oops-frozen', icon: 'alert', title: tr('Програма зависла'),
+      desc: tr('Блокнот не відповідає. Дізнаємось, що робити із завислою програмою.'),
+      setup: (ctx) => startFrozenNotepad(ctx.state),
+      // Після перезавантаження сторінки завислого вікна вже немає — готуємо нове
+      resumeStep: (step, state) => {
+        if (VOS.wm.get(state.win)?.frozen) return step;
+        startFrozenNotepad(state);
+        return 0;
+      },
+      steps: [
+        {
+          text: tr('Блокнот завис і не відповідає. Клацни всередині вікна й подивись, чи він реагує.'),
+          touchText: tr('Блокнот завис і не відповідає. Торкнись вікна всередині й подивись, чи він реагує.'),
+          recorded: false,
+          hint: '.win[data-app="notepad"] .win-body',
+          check: (t, d, { state }) => (t === 'win:frozen-click' || t === 'win:wait') && d.winId === state.win,
+          ready: waitingGone,
+        },
+        {
+          text: tr('Вікно мовчить, а в заголовку з\'явилось «не відповідає». Натисни хрестик — комп\'ютер спитає, що робити. Вибери «Зачекати».'),
+          recorded: false,
+          hint: ['.dialog .btn-primary', '.win[data-app="notepad"] .win-close'],
+          tip: tr('Спершу варто трохи зачекати: іноді програма сама відвисає.'),
+          check: (t, d, { state }) => t === 'win:wait' && d.winId === state.win,
+          ready: waitingGone,
+        },
+        {
+          text: tr('Минуло трохи часу, а Блокнот усе ще не відповідає. Знову натисни хрестик і вибери «Закрити програму». На справжньому комп\'ютері це те саме вікно. Якщо й воно не допомагає — відкрий «Диспетчер завдань» (Ctrl+Shift+Esc) або поклич дорослого.'),
+          recorded: false,
+          hint: ['.dialog .btn-danger', '.win[data-app="notepad"] .win-close'],
+          tip: tr('На справжньому комп\'ютері завислу програму закривають так само. Якщо не виходить — «Диспетчер завдань» (Ctrl+Shift+Esc) або допомога дорослого.'),
+          check: closedWindow,
+          ready: waitingGone, // дитина могла закрити програму ще на першому кроці
+        },
+      ],
+    },
+    {
+      id: 'oops-offscreen', icon: 'window', title: tr('Вікно втекло'),
+      desc: tr('Вікно сховалося за краєм екрана. Повертаємо його через панель задач.'),
+      desktopOnly: true,
+      setup: (ctx) => startStrayNotepad(ctx.state),
+      resumeStep: (step, state) => {
+        if (VOS.wm.get(state.win)) return step;
+        startStrayNotepad(state);
+        return 0;
+      },
+      steps: [
+        {
+          text: tr('Блокнот «втік» за край екрана — біля правого краю видно лише вузьку смужку. Клацни правою кнопкою на кнопці «Блокнот» на панелі задач унизу.'),
+          touchText: tr('Блокнот «втік» за край екрана — біля правого краю видно лише вузьку смужку. Утримуй палець на кнопці «Блокнот» на панелі задач унизу.'),
+          recorded: false,
+          hint: [(ctx) => '.task-btn[data-win="' + ctx.state.win + '"]', '.task-btn[data-app="notepad"]'],
+          ready: strayMaximized,
+          check: (t, d, { state }) => (t === 'ui:menu' && d.target === 'taskbar-button' && d.winId === state.win)
+            || (t === 'win:maximize' && d.winId === state.win),
+        },
+        {
+          text: tr('У меню вибери «Розгорнути» — вікно займе весь екран і знову буде видно.'),
+          recorded: false,
+          hint: ['[data-hint="task-maximize"]', (ctx) => '.task-btn[data-win="' + ctx.state.win + '"]'],
+          ready: strayMaximized,
+          check: (t, d, { state }) => t === 'win:maximize' && d.winId === state.win,
+        },
+        {
+          text: tr('Тепер поверни звичайний розмір кнопкою з двома квадратиками. Вікно стане посеред екрана.'),
+          recorded: false,
+          hint: '.win[data-app="notepad"] .win-max',
+          skipCompact: true,
+          check: trackedWindow('win:restore'),
+        },
+        {
+          text: tr('Закрий Блокнот. Запам\'ятай: коли вікно втекло, клацни правою кнопкою на його кнопці на панелі задач і вибери «Розгорнути». На справжньому комп\'ютері є і швидкий спосіб — клавіші Win + ↑.'),
+          recorded: false,
+          hint: '.win[data-app="notepad"] .win-close',
+          tip: tr('Права кнопка на кнопці вікна внизу — і «Розгорнути». На справжньому комп\'ютері це працює так само.'),
+          check: closedWindow,
+        },
+      ],
+    },
+    {
+      id: 'oops-lost-icon', icon: 'trash', title: tr('Зник значок'),
+      desc: tr('Значок Блокнота зник з робочого столу. Шукаємо його в кошику.'),
+      setup: (ctx) => {
+        const vfs = fs();
+        const isLink = (n) => n.type === 'link' && n.app === 'notepad' && !n.args && !n.targetId;
+        // Нічого не знищуємо: значок лише потрапляє до кошика, звідки його завжди можна відновити
+        const link = vfs.children('desktop').find(isLink)
+          || vfs.children('trash').find(isLink)
+          || vfs.ensureDesktopAppLink('notepad');
+        if (link.parent === 'desktop') vfs.trash(link.id);
+        ctx.state.link = link.id;
+        ctx.state.linkName = link.name;
+      },
+      steps: [
+        {
+          text: tr('Значок «Блокнот» зник з робочого столу! Але програма нікуди не поділася. Відкрий «Меню» і запусти «Блокнот» звідти.'),
+          recorded: false,
+          hint: startApp('notepad'),
+          check: newWindow('notepad', true),
+        },
+        {
+          text: tr('Блокнот працює! Значок — лише ярлик, а програма на місці. Закрий Блокнот.'),
+          recorded: false,
+          hint: winOf('notepad', '.win-close'),
+          ready: ({ state }) => !VOS.wm.get(state.win),
+          check: closedWindow,
+        },
+        {
+          text: tr('Куди подівся значок? Видалені значки потрапляють до «Кошика». Відкрий його на робочому столі.'),
+          recorded: false,
+          hint: [deskItem((n) => n.id === 'link-trash'), '#show-desktop', ...place('trash')],
+          ready: () => folderIsOpen('trash'),
+          check: openedFolder('trash'),
+        },
+        {
+          text: (ctx) => tr('Клацни правою кнопкою на «{name}» й обери «Відновити». Значок повернеться на робочий стіл.', { name: nameOf(ctx, 'link') }),
+          touchText: (ctx) => tr('Утримуй палець на «{name}» й обери «Відновити». Значок повернеться на робочий стіл.', { name: nameOf(ctx, 'link') }),
+          recorded: false,
+          hint: ['[data-hint="restore"]', menuOn(itemHint('link', '.win[data-app="explorer"]')), itemHint('link', '.win[data-app="explorer"]')],
+          tip: tr('На справжньому комп\'ютері так само: видалений значок лежить у «Кошику», доки його не очистили. Відновлюй — і значок повернеться.'),
+          ready: ({ state }) => !!fs().get(state.link) && !fs().isInTrash(state.link),
+          check: (t, d, { state }) => t === 'fs:restore' && d.node.id === state.link,
+        },
+      ],
+    },
+    {
+      id: 'oops-lost-file', icon: 'search', title: tr('Куди подівся файл?'),
+      desc: tr('Файл загубився глибоко в папках. Знаходимо його за частиною назви.'),
+      setup: (ctx) => {
+        const outer = fs().createFolder('docs', tr('Тренування — Старе'));
+        const inner = fs().createFolder(outer.id, tr('Різне'));
+        const file = fs().createFile(inner.id, tr('Рецепт борщу.txt'), tr('Буряк, капуста, морква, картопля й трохи терпіння.'));
+        ctx.state.folder = inner.id;
+        ctx.state.folderName = inner.name;
+        ctx.state.file = file.id;
+        ctx.state.fileName = file.name;
+      },
+      steps: [
+        {
+          text: tr('Десь у «Документах» загубився файл «Рецепт борщу». Не відкривай усі папки підряд — скористаймось пошуком. Відкрий «Комп\'ютер».'),
+          recorded: false,
+          hint: [deskLink('explorer'), ...startApp('explorer'), '#show-desktop'],
+          ready: () => VOS.wm.byApp('explorer').some((win) => !win.minimized),
+          check: newWindow('explorer', true),
+        },
+        {
+          text: tr('У полі пошуку файлів напиши частину назви: «борщ».'),
+          recorded: false,
+          hint: searchBox,
+          check: (t, d, ctx) => {
+            if (t !== 'explorer:search') return false;
+            const query = d.query.trim().normalize('NFC').toLocaleLowerCase('uk');
+            return query.length >= 3 && nameOf(ctx, 'file').normalize('NFC').toLocaleLowerCase('uk').includes(query)
+              && fs().ancestors(ctx.state.file).some((n) => n.id === d.folder);
+          },
+        },
+        {
+          text: tr('Пошук знайшов файл і показав, де він лежить. Біля «Рецепт борщу.txt» натисни «Відкрити папку».'),
+          recorded: false,
+          hint: revealFileHint,
+          check: foundFile,
+          feedback: (t, d, { state }) => t === 'file:open' && d.fileId === state.file ? tr('Ти відкрив файл. Повернися до результатів і натисни «Відкрити папку».') : '',
+        },
+        {
+          text: tr('Ось де він лежав! Відкрий виділений файл. На справжньому комп\'ютері є пошук у «Провіднику» — він так само шукає за частиною назви.'),
+          recorded: false,
+          hint: fileInFiles,
+          tip: tr('Не пам\'ятаєш, де файл? Шукай за частиною назви в полі пошуку — це швидше, ніж відкривати всі папки.'),
+          check: openedFile,
+        },
+      ],
+    },
   ];
+
+  /* ---------- Допоміжне для «Халеп» ---------- */
+  function startFrozenNotepad(state) {
+    const win = VOS.apps.launch('notepad');
+    if (!win) throw new Error('notepad');
+    state.win = win.id;
+    VOS.wm.freeze(win.id);
+  }
+
+  function startStrayNotepad(state) {
+    const win = VOS.apps.launch('notepad');
+    if (!win) throw new Error('notepad');
+    state.win = win.id;
+    VOS.wm.stray(win.id);
+  }
+
+  function waitingGone({ state }) { return !VOS.wm.get(state.win); }
+  function strayMaximized({ state }) { return !!VOS.wm.get(state.win)?.maximized; }
 })();

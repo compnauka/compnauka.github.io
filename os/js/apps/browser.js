@@ -100,7 +100,7 @@
     const history = [{ id: 'home', query: '' }];
     let position = 0;
     let cancelLoad;
-    const address = el('input.input.br-address', { type: 'text', readonly: true, 'aria-label': tr('Адреса навчальної сторінки') });
+    const address = el('span.br-address');
     const viewport = el('div.br-viewport');
     const toolbarButton = (icon, label, action, hint) => el('button.br-nav-btn', {
       type: 'button', 'aria-label': label, title: label, dataset: hint ? { hint } : {}, on: { click: action },
@@ -145,7 +145,7 @@
     }
 
     function searchForm(query) {
-      const queryLabel = tr('Пошук у Шукарику');
+      const queryLabel = tr('Пошук серед сайтів');
       const input = el('input.input', {
         type: 'search', name: 'q', maxlength: 200, required: true, placeholder: queryLabel, 'aria-label': queryLabel,
       });
@@ -161,7 +161,7 @@
       const cards = Object.entries(SITES).map(([id, site]) => siteLink(id, site, 'br-link',
         el('span.br-card-icon', VOS.icon(site.icon)), el('span.br-card-label', el('strong', site.title))));
       return el('article.br-page.br-home',
-        el('div.br-hero', el('div', heading, el('p.br-search-label', SEARCH_TITLE)), VOS.icon('owl', null, 'br-owl'), searchForm('')),
+        heading, searchForm(''),
         el('div.br-cards', cards));
     }
 
@@ -212,10 +212,7 @@
         constrainDocument(doc, url);
         keepCertificateInFrame(doc);
       });
-      const returnHome = el('button.btn.br-site-return', {
-        type: 'button', on: { click: () => go('home', 'home') },
-      }, VOS.icon('home'), tr('Початкова сторінка'));
-      return el('section.br-site', el('div.br-site-bar', heading, returnHome), frame);
+      return el('section.br-site', el('div.br-site-bar', heading), frame);
     }
 
     function render(focusHeading) {
@@ -223,9 +220,10 @@
       cancelLoad = null;
       const { id, query } = history[position];
       const site = SITES[id];
-      const title = site?.title || (id === 'search' ? SEARCH_TITLE : tr('Куди вирушимо?'));
+      const title = site?.title || SEARCH_TITLE;
       const heading = el('h2.br-heading', { tabindex: '-1' }, title);
-      address.value = site ? siteUrl(site) : id === 'search' ? SEARCH_TITLE : tr('Початкова сторінка');
+      address.textContent = site ? siteUrl(site) : id === 'search' ? SEARCH_TITLE : tr('Початкова сторінка');
+      address.title = address.textContent;
       back.disabled = position === 0;
       forward.disabled = position === history.length - 1;
       viewport.replaceChildren(site ? siteContent(site, heading) : id === 'search' ? searchContent(heading, query) : homeContent(heading));

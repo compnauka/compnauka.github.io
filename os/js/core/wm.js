@@ -9,6 +9,8 @@
   let z = 10;
   let cascade = 0;
   let layer, snapPreview;
+  const STRAY_VISIBLE = 26;
+  const FROZEN_SUFFIX = () => tr(' (не відповідає)');
 
   function deskRect() {
     return { w: layer.clientWidth, h: layer.clientHeight };
@@ -26,7 +28,8 @@
   function fitFloating(win, { w, h }) {
     win.w = Math.min(win.w, Math.max(win.minW, w - 8));
     win.h = Math.min(win.h, Math.max(1, h - 8));
-    const visibleWidth = Math.min(80, win.w, w);
+    // «Втікше» вікно (навчальна халепа) лишає на екрані лише вузьку смужку
+    const visibleWidth = Math.min(win.stray ? STRAY_VISIBLE : 80, win.w, w);
     win.x = clamp(win.x, visibleWidth - win.w, w - visibleWidth);
     win.y = clamp(win.y, 0, Math.max(0, h - 36));
   }
@@ -190,8 +193,8 @@
     };
     win.setTitle = (t) => {
       win.title = t;
-      titleEl.textContent = t;
-      node.setAttribute('aria-label', t);
+      titleEl.textContent = t + (win.frozen ? FROZEN_SUFFIX() : '');
+      node.setAttribute('aria-label', titleEl.textContent);
       bus.emit('win:title', { winId: id, app: win.app, title: t });
     };
     win.close = (force) => close(id, force);
@@ -222,7 +225,11 @@
     }
 
     // події
-    node.addEventListener('pointerdown', () => focus(id), true);
+    node.addEventListener('pointerdown', (e) => {
+      focus(id);
+      // Вміст завислого вікна не реагує — але клацання по ньому помічаємо (для підказок і завдань)
+      if (win.frozen && !e.target.closest?.('.win-titlebar, .rs')) bus.emit('win:frozen-click', { winId: id, app: win.app });
+    }, true);
     btnMin.addEventListener('click', (e) => { e.stopPropagation(); minimize(id); });
     btnMax.addEventListener('click', (e) => { e.stopPropagation(); toggleMax(id); });
     btnClose.addEventListener('click', (e) => { e.stopPropagation(); close(id); });
@@ -230,12 +237,11 @@
     titlebar.addEventListener('pointerdown', (e) => startDrag(e, win));
     titlebar.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      if (!VOS.ui || !VOS.explain) return;
+      if (!VOS.ui) return;
       VOS.ui.menu(e.clientX, e.clientY, [
         { label: tr('Згорнути'), icon: 'minus', action: () => minimize(id) },
         win.resizable ? { label: tr('Розгорнути / повернути'), icon: 'square', action: () => toggleMax(id) } : null,
         { label: tr('Закрити вікно'), icon: 'x', danger: true, action: () => close(id) },
-        ...VOS.explain.sepAndItem(() => ({ ...VOS.explain.kind('window'), ...(win.app ? { lines: VOS.explain.kind('window').lines.concat([tr('Це вікно програми «') + win.title + '».']) } : {}) })),
       ], { target: 'window-title', app: win.app });
     });
     node.querySelectorAll('.rs').forEach((h) => h.addEventListener('pointerdown', (e) => startResize(e, win, h.dataset.dir)));
@@ -341,7 +347,12 @@
   function maximize(id, silent) {
     const win = wins.get(id);
     if (!win || win.maximized) return;
-    if (!win.snapped && !win.initialPlacement) win.prev = { x: win.x, y: win.y, w: win.w, h: win.h };
+    if (win.stray) {
+      // Після «повернення» вікно має опинитися посеред екрана, а не знову за краєм
+      const d = deskRect();
+      win.prev = { x: Math.max(10, Math.round((d.w - win.w) / 2)), y: Math.max(8, Math.round((d.h - win.h) / 2) - 30), w: win.w, h: win.h };
+      win.stray = false;
+    } else if (!win.snapped && !win.initialPlacement) win.prev = { x: win.x, y: win.y, w: win.w, h: win.h };
     win.snapped = null;
     win.maximized = true;
     apply(win);
@@ -368,11 +379,31 @@
   async function close(id, force) {
     const win = wins.get(id);
     if (!win) return true;
+    if (win.frozen && !force) {
+      // Як у справжній ОС: завислу програму не закривають «по-доброму», а питають, що робити
+      if (win.hangDialog || !VOS.dialog) return false;
+      focus(id);
+      win.hangDialog = true;
+      const answer = await VOS.dialog.choice(
+        tr('Програма «{name}» не відповідає. Можна ще трохи зачекати або закрити її. Незбережена робота може пропасти.', { name: win.title }),
+        [{ label: tr('Зачекати'), value: 'wait', primary: true }, { label: tr('Закрити програму'), value: 'close', danger: true }],
+        { title: tr('Програма не відповідає'), icon: 'alert' },
+      );
+      win.hangDialog = false;
+      if (!wins.has(id)) return true;
+      if (answer !== 'close') {
+        if (answer === 'wait') bus.emit('win:wait', { winId: id, app: win.app });
+        return false;
+      }
+      bus.emit('win:force-close', { winId: id, app: win.app });
+      force = true; // завислу програму закривають без питань «Зберегти зміни?»
+    }
     if (!force && win.beforeClose) {
       focus(id);
       const ok = await win.beforeClose(win);
       if (!ok) return false;
     }
+    clearTimeout(win.freezeTimer);
     wins.delete(id);
     const node = win.el;
     node.style.pointerEvents = 'none';
@@ -381,6 +412,55 @@
     VOS.sound.play('close');
     bus.emit('win:close', { winId: id, app: win.app });
     focusTop();
+    return true;
+  }
+
+  /** Імітує «Програма не відповідає». ms (необовʼязково) — через скільки мс вікно «відвисне» саме. */
+  function freeze(id, ms) {
+    const win = wins.get(id);
+    if (!win) return false;
+    clearTimeout(win.freezeTimer);
+    if (ms > 0) win.freezeTimer = setTimeout(() => unfreeze(id), ms);
+    if (win.frozen) return true;
+    win.frozen = true;
+    win.el.classList.add('frozen');
+    win.body.inert = true;
+    if (win.body.contains(document.activeElement)) document.activeElement.blur();
+    win.titleEl.textContent = win.title + FROZEN_SUFFIX();
+    win.el.setAttribute('aria-label', win.titleEl.textContent);
+    win.el.setAttribute('aria-busy', 'true');
+    bus.emit('win:frozen', { winId: id, app: win.app });
+    return true;
+  }
+
+  function unfreeze(id) {
+    const win = wins.get(id);
+    if (!win || !win.frozen) return false;
+    clearTimeout(win.freezeTimer);
+    win.frozen = false;
+    win.el.classList.remove('frozen');
+    win.body.inert = false;
+    win.titleEl.textContent = win.title;
+    win.el.setAttribute('aria-label', win.title);
+    win.el.removeAttribute('aria-busy');
+    bus.emit('win:unfrozen', { winId: id, app: win.app });
+    return true;
+  }
+
+  /** Відсуває вікно майже повністю за край екрана (лишається вузька смужка) — для навчальних халеп. Не діє на компактному екрані. */
+  function stray(id) {
+    const win = wins.get(id);
+    if (!win || isCompact()) return false;
+    if (win.minimized || win.maximized || win.snapped) restore(id);
+    let d = deskRect();
+    if (!d.w || !d.h) d = { w: window.innerWidth, h: window.innerHeight - 48 };
+    win.initialPlacement = null;
+    win.stray = true;
+    win.w = Math.min(win.w, Math.max(win.minW, d.w - 8));
+    win.x = d.w - STRAY_VISIBLE;
+    win.y = Math.max(0, Math.round(d.h * 0.45));
+    apply(win);
+    bus.emit('win:stray', { winId: id, app: win.app });
     return true;
   }
 
@@ -410,6 +490,7 @@
       if (!moved && Math.hypot(dx, dy) < 4) return;
       if (!moved) {
         moved = true;
+        win.stray = false;
         layer.classList.add('wm-busy');
         if (win.maximized || win.snapped) {
           // «Відриваємо» розгорнуте вікно під курсором, як у справжній ОС
@@ -509,7 +590,7 @@
   }
 
   VOS.wm = {
-    init, open, close, focus, minimize, restore, maximize, toggleMax, minimizeAll, closeAll, keepFrameLinks,
+    init, open, close, focus, minimize, restore, maximize, toggleMax, minimizeAll, closeAll, keepFrameLinks, freeze, unfreeze, stray,
     get: (id) => wins.get(id),
     list: () => [...wins.values()],
     byApp: (app) => [...wins.values()].filter((w) => w.app === app),
