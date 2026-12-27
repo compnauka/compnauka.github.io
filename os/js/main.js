@@ -235,6 +235,7 @@
     const hasWorkspace = Boolean(classroom());
     $('#login-start-label').textContent = hasWorkspace ? tr('Продовжити') : tr('Увійти');
     $('#login-clear-workspace').hidden = !hasWorkspace;
+    $('#login-export-workspace').hidden = !hasWorkspace;
     show('login');
   }
 
@@ -372,6 +373,7 @@
       if (!temporary && !store.canWriteProfile(p.id)) { syncClassroom(); return; }
       show('desktop');
       VOS.shell.start();
+      if (!temporary) $('#start-btn').focus({ preventScroll: true });
       VOS.missions.onLogin(temporary ? lessonRequest?.lesson : p.lessonSpec);
       try { await VOS.drafts.restore(); }
       catch (error) {
@@ -435,6 +437,17 @@
     });
     $('#login-form').addEventListener('submit', startSession);
     $('#login-clear-workspace').addEventListener('click', () => clearWorkspace(classroom()));
+    $('#login-move').hidden = location.hostname !== 'itnauka.org';
+    $('#login-export-workspace').addEventListener('click', async () => {
+      const profile = classroom();
+      if (!profile || entering || leaving || retiring) return;
+      leaving = true;
+      try { await exportLesson(profile); }
+      catch (error) {
+        console.warn('[session]', error);
+        await VOS.dialog.error(tr('Не вдалося завантажити копію робіт. Спробуй ще раз.'));
+      } finally { leaving = false; }
+    });
     $('#login-create-lesson').addEventListener('click', () => VOS.lessons.openBuilder());
     document.querySelectorAll("[data-ico]").forEach((e) => e.prepend(VOS.icon(e.dataset.ico)));
     VOS.wm.init();

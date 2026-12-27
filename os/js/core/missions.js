@@ -362,7 +362,7 @@
   /** Повертає «програвач» із методом pause() або null, якщо озвучити нема чим. */
   function speechSource(id, index, touchVariant, recorded, text) {
     if (lang === 'uk' && recorded) {
-      return () => new Audio('audio/missions/' + id + '/' + (index + 1) + (touchVariant ? '-touch' : '') + '.mp3');
+      return () => new Audio('audio/missions/' + id + '/' + (index + 1) + (touchVariant ? '-touch' : '') + '.mp3?v=20261203');
     }
     const voice = browserVoice();
     if (!voice) return null;
