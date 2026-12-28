@@ -1,0 +1,97 @@
+/* Run after build.cjs with Playwright installed. Optional SCREENSHOTS directory. */
+const {chromium}=require('playwright');
+const {pathToFileURL,fileURLToPath}=require('node:url');
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const url=pathToFileURL(__dirname+'/index.html').href;
+const out=process.env.SCREENSHOTS;
+const {CATEGORIES,SUPPORT_PROJECT_CARD}=require('node:vm').runInNewContext(
+ fs.readFileSync(__dirname+'/../data.js','utf8')+'\n;({CATEGORIES,SUPPORT_PROJECT_CARD})'
+);
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{
+  const page=await browser.newPage();
+  page.setDefaultTimeout(4500);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  for(const width of [1440,390,320,1080,768]){
+   await page.setViewportSize({width,height:width>1000?940:844});
+   await page.goto(url);
+   await page.evaluate(()=>document.fonts.ready);
+   assert.equal(await page.evaluate(()=>document.body.scrollWidth),width);
+   assert.equal(await page.locator('#grid .card:visible').count(),6);
+   const issues=await page.evaluate(async()=>{
+    const errors=[];
+    const images=[...document.querySelectorAll('.hero img,.grid img')];
+    await Promise.all(images.map(async img=>{
+     img.loading='eager';
+     await img.decode();
+     if(img.src.includes('/assets/') && getComputedStyle(img).objectFit!=='contain')errors.push(img.src);
+    }));
+    const bounds=document.querySelector('main').getBoundingClientRect();
+    for(const section of document.querySelectorAll('#projects,#teachers,#support')){
+     if(Math.abs(section.offsetWidth-document.querySelector('.layout').offsetWidth)>1 ||
+        section.getBoundingClientRect().right>bounds.right+1)errors.push(section.id);
+    }
+    return errors;
+   });
+   assert.deepEqual(issues,[]);
+   if(out)await page.screenshot({path:out+'/'+width+'.png',fullPage:width===1440});
+  }
+  for (const height of [940,768,540]) {
+   await page.setViewportSize({width:1366,height});
+   await page.goto(new URL('catalog/index.html',url).href);
+   await page.evaluate(()=>document.fonts.ready);
+   await page.waitForFunction(()=>{
+    const menu=document.querySelector('#sidebar');
+    return (getComputedStyle(menu).position==='sticky') ===
+      (menu.offsetHeight+document.querySelector('header').offsetHeight+32<=innerHeight);
+   });
+   assert.equal(await page.locator('#sidebar').evaluate(el=>getComputedStyle(el).overflowY),'visible');
+   await page.locator('#sidebar .support').scrollIntoViewIfNeeded();
+   assert.ok(await page.locator('#sidebar .support').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+  }
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(url);
+  await page.click('#menuToggle');
+  assert.equal(await page.locator('#sidebar').evaluate(el=>getComputedStyle(el).overflowY),'auto');
+  await page.click('[data-category=programming]');
+  await page.waitForURL('**/programming/index.html');
+  await page.fill('#search','мишка');
+  assert.ok(await page.locator('#grid .card:visible').count());
+  await page.locator('[data-action=qr]:visible').first().click();
+  await page.waitForSelector('#qrPreview img:visible');
+  assert.match(await page.textContent('#qrText'),/^https:\/\/itnauka.org\//);
+  await page.click('#qrPreview');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.click('#themeToggle');
+  const unique=new Set();
+  for(const category of CATEGORIES){
+   await page.goto(url+'#'+category.id);
+   await page.waitForURL('**/catalog/'+category.id+'/index.html');
+   const expected=Array.from(category.services).filter(s=>s.link!==SUPPORT_PROJECT_CARD.link)
+    .map(s=>new URL(s.link,new URL('../',url)).href);
+   expected.forEach(x=>unique.add(x));
+   // Groups may change the order of the cards, but never the set.
+   assert.deepEqual((await page.locator('#grid .card-link').evaluateAll(nodes=>nodes.map(a=>a.href))).sort(),[...expected].sort());
+   assert.equal(await page.locator('h1').count(),1);
+   assert.equal(await page.locator('#grid .card-link img').evaluateAll(images=>images.filter(img=>img.getBoundingClientRect().width===0).length),0);
+   assert.equal(await page.evaluate(()=>document.body.scrollWidth),390);
+   if(out && category.id==='ai')await page.screenshot({path:out+'/ai.png'});
+  }
+  await page.goto(url+'?all=1');
+  await page.waitForURL('**/catalog/index.html');
+  assert.equal(await page.locator('#sidebar [aria-current]').textContent(),'Усі сервіси');
+  assert.equal(await page.locator('#grid .card:visible').count(),unique.size);
+  assert.deepEqual(await page.locator('#grid .card-link').evaluateAll(nodes=>nodes.map(a=>a.href)),[...unique]);
+  await page.fill('#search','Python');
+  assert.ok(await page.locator('#grid .card:visible').count());
+  await page.fill('#search','');
+  assert.equal(await page.locator('#grid .card:visible').count(),unique.size);
+  const files=await page.evaluate(()=>[...document.querySelectorAll('a,img')].map(x=>x.href||x.src).filter(u=>u?.startsWith('file:')));
+  assert.deepEqual(files.filter(x=>!fs.existsSync(fileURLToPath(x))),[]);
+  assert.deepEqual(errors,[]);
+  console.log('OK: '+CATEGORIES.length+' categories, '+unique.size+' unique services');
+ }finally{await browser.close()}
+})();
