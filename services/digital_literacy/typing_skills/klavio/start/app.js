@@ -58,7 +58,8 @@
     maxStreak: 0,
     running: false,
     inputLocked: false,
-    // Помилки за підписами цілей (лише в пам'яті сторінки) для рядка «Найчастіше помилявся».
+    advanceTimer: null,
+    // Помилки за підписами цілей (лише в пам'яті сторінки) для рядка «Найбільше помилок».
     errorCounts: {}
   };
 
@@ -143,6 +144,7 @@
   }
 
   function startRound() {
+    window.clearTimeout(state.advanceTimer);
     const selected = currentSets()[state.selectedSet];
     state.sequence = runtime.buildRound(selected.targets, data.roundLength);
     state.position = 0;
@@ -165,6 +167,7 @@
   }
 
   function showSetup() {
+    window.clearTimeout(state.advanceTimer);
     state.running = false;
     state.inputLocked = false;
     state.currentTarget = null;
@@ -189,7 +192,7 @@
       return labels[key.toLocaleLowerCase("uk-UA")] || key;
     });
     elements.summaryWeak.hidden = weak.length === 0;
-    elements.summaryWeak.textContent = "Найчастіше помилявся: " + weak.join(", ");
+    elements.summaryWeak.textContent = "Найбільше помилок: " + weak.join(", ");
 
     if (state.metrics.errors === 0) {
       elements.summaryMessage.textContent = "Усі клавіші знайдено без помилок. Чудова уважність!";
@@ -219,11 +222,11 @@
     tones.correct();
 
     if (state.position + 1 >= state.sequence.length) {
-      window.setTimeout(finishRound, 420);
+      state.advanceTimer = window.setTimeout(finishRound, 420);
       return;
     }
 
-    window.setTimeout(function () {
+    state.advanceTimer = window.setTimeout(function () {
       state.position += 1;
       renderTarget();
     }, 330);

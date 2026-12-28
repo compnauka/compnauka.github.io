@@ -276,8 +276,13 @@ test("AltGr не вважається системною комбінацією,
   assert.equal(input.isSystemCombination(altGraph), false);
   assert.equal(input.isTextAttempt(altGraph), true);
   assert.equal(input.matchesCharacter("ґ", altGraph), true);
-  assert.equal(input.matchesCharacter("ґ", { key: "ґ", code: "KeyU" }), false);
-  assert.equal(input.matchesCharacter("ґ", { key: "ґ", code: "Backslash", ctrlKey: true, altKey: true }), false);
+  // Chromebook і Linux: AltGr без ознак ctrl/alt; Mac: Option+Г; окрема клавіша «ґ».
+  [{ key: "ґ", code: "KeyU" }, { key: "ґ", code: "KeyU", altKey: true }, { key: "ґ", code: "Backslash" }].forEach(function (event) {
+    assert.equal(input.isTextAttempt(event), true);
+    assert.equal(input.matchesCharacter("ґ", event), true);
+  });
+  assert.equal(input.matchesCharacter("ґ", { key: "г", code: "KeyU" }), false);
+  assert.equal(input.isTextAttempt({ key: "г", code: "KeyU", altKey: true }), false);
   assert.equal(input.isSystemCombination({ key: "с", code: "KeyC", ctrlKey: true }), true);
 });
 
@@ -626,6 +631,9 @@ test("input: перевірка розкладки й підказки для а
   assert.equal(input.issue("а", { key: "a" }), "layout");
   assert.equal(input.issue("а", { key: "a" }, "uk"), "layout");
   assert.equal(input.issue("а", { key: "ф" }, "en"), "wrong");
+  // Російська розкладка видає себе літерами, яких немає в українській.
+  ["ы", "э", "ъ", "Ё"].forEach(function (key) { assert.equal(input.issue("і", { key }), "layout"); });
+  assert.equal(input.issue("a", { key: "ё" }, "en"), "layout");
 
   try {
     layouts.setLanguage("en");

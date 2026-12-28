@@ -6,7 +6,7 @@
    Класи lesson-* історично названі за «Уроками», але ними користується й «Слова».
    ================================================================ */
 
-.k-brand { color: var(--module-ink, var(--color-primary-ink)); font: 850 .66rem/1 var(--font-heading); letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; }
+.k-brand { color: var(--module-ink, var(--color-primary-ink)); font: 600 .78rem/1 var(--font-heading); white-space: nowrap; }
 
 /* Тулбар модуля: назва, вибір вправи, головна дія справа. */
 .k-toolbar {
@@ -22,22 +22,22 @@
 .k-toolbar__identity h1 { margin: 0; font-size: 1.1rem; white-space: nowrap; }
 .k-toolbar__spacer { flex: 1 1 0; }
 .k-toolbar .segmented button { min-height: 32px; }
-.k-field { display: grid; gap: 3px; color: var(--color-text-muted); font-size: .66rem; font-weight: 800; text-transform: uppercase; }
-.k-field select { height: 34px; max-width: 220px; padding: 0 30px 0 10px; border: 1px solid var(--color-border-strong); border-radius: 9px; background: var(--color-surface); color: var(--color-text); font: 750 .82rem var(--font-body); cursor: pointer; }
+.k-field { display: grid; gap: 3px; color: var(--color-text-muted); font-size: .75rem; font-weight: 600; }
+.k-field select { height: 34px; max-width: 220px; padding: 0 30px 0 10px; border: 1px solid var(--color-border-strong); border-radius: 9px; background: var(--color-surface); color: var(--color-text); font: 600 .82rem var(--font-body); cursor: pointer; }
 .k-actions { display: flex; gap: 6px; }
 .k-restart { min-height: 34px; padding-inline: 12px; white-space: nowrap; }
 
 /* Показники — компактні «чипи» в рядку тулбара: значення й підпис поруч. */
-.k-metrics { grid-template-columns: repeat(3, auto); gap: 6px; }
-.k-metrics .metric-card { display: flex; align-items: baseline; gap: 5px; padding: 5px 9px; border-radius: 10px; }
+.k-metrics { grid-template-columns: repeat(3, auto); gap: 14px; }
+.k-metrics .metric-card { display: flex; align-items: baseline; gap: 5px; padding: 0; border: 0; background: transparent; }
 .k-metrics .metric-card__value { font-size: 1.02rem; }
-.k-metrics .metric-card__label { margin: 0; font-size: .62rem; }
+.k-metrics .metric-card__label { margin: 0; font-size: .78rem; }
 
 .lesson-stage { padding: 8px 14px 0; outline: none; text-align: center; }
 
 /* Тонка смужка прогресу під полем тексту. */
 .lesson-progress { height: 4px; margin-top: 5px; }
-.lesson-progress .progress-track__fill { background: linear-gradient(90deg, var(--module-color, var(--color-lessons)), var(--color-primary)); }
+.lesson-progress .progress-track__fill { background: var(--color-primary); }
 
 /* Велике поле з усім текстом уроку: обсяг роботи видно одразу.
    Висоту виставляє app.js (2–4 рядки за обсягом тексту); довший текст прокручується
@@ -52,7 +52,7 @@
   border-radius: 13px;
   background: var(--color-surface);
   color: var(--color-text);
-  font: 650 calc(clamp(1.1rem, min(2.2vw, 3.8vh), 1.85rem) * var(--text-scale, 1))/var(--lesson-line) Consolas, "Courier New", monospace;
+  font: 400 calc(clamp(1.1rem, min(2.2vw, 3.8vh), 1.85rem) * var(--text-scale, 1))/var(--lesson-line) var(--font-mono);
   letter-spacing: .02em;
   text-align: left;
   scroll-behavior: smooth;
@@ -61,31 +61,31 @@
 /* Слово — неподільний блок: рядок переноситься лише між словами. */
 .lesson-word { display: inline-block; white-space: pre; }
 
-.lesson-char { display: inline-block; border-radius: 4px; opacity: .78; }
+.lesson-char { display: inline-block; border-radius: 4px; }
 .lesson-char.is-done { color: var(--color-text-muted); opacity: .7; }
 
 /* Курсор малюємо тінню, а не рамкою, щоб ширина символу не змінювалась і текст не стрибав. */
 .lesson-char.is-current {
-  background: var(--color-lessons-soft);
-  box-shadow: 0 0 0 2px var(--color-lessons);
-  color: var(--color-lessons-ink);
+  background: var(--color-primary-soft);
+  box-shadow: 0 0 0 2px var(--color-primary);
+  color: var(--color-primary-ink);
   opacity: 1;
 }
 
 /* Пробіл під курсором позначаємо рискою знизу. */
 .lesson-char.is-current.is-space {
-  background: linear-gradient(var(--color-lessons), var(--color-lessons)) center bottom 6px / 70% 3px no-repeat, var(--color-lessons-soft);
+  background: linear-gradient(var(--color-primary), var(--color-primary)) center bottom 6px / 70% 3px no-repeat, var(--color-primary-soft);
 }
 
 /* Символи, на яких була помилка, лишаються позначеними до кінця уроку. */
 .lesson-char.is-mistake {
-  color: var(--color-sprint-ink);
-  text-decoration: underline wavy var(--color-sprint);
+  color: var(--color-danger-ink);
+  text-decoration: underline wavy var(--color-danger);
   text-decoration-thickness: 2px;
   text-underline-offset: 5px;
   opacity: 1;
 }
-.lesson-char.is-mistake.is-current { color: var(--color-sprint-ink); }
+.lesson-char.is-mistake.is-current { color: var(--color-danger-ink); }
 .lesson-char.is-mistake-flash { animation: lesson-mistake .26s ease-out; }
 
 @keyframes lesson-mistake {
@@ -101,8 +101,8 @@
 }
 
 .lesson-stage.is-error .lesson-text {
-  border-color: var(--color-sprint);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-sprint) 13%, transparent);
+  border-color: var(--color-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 13%, transparent);
 }
 
 /* Один рядок над клавіатурою: палець ліворуч, підказки й фідбек посередині, прогрес праворуч. */
@@ -115,7 +115,7 @@
 }
 
 .lesson-messages { display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 0; }
-.lesson-progress-label { justify-self: end; color: var(--color-text-muted); font-size: .72rem; font-weight: 750; }
+.lesson-progress-label { justify-self: end; color: var(--color-text-muted); font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* У цьому рядку попередження не резервує місце, коли приховане, і не переноситься. */
 .lesson-messages { white-space: nowrap; }
@@ -127,28 +127,28 @@
   border-bottom-width: 2px;
   border-radius: 5px;
   background: var(--color-surface);
-  font: 800 .74rem var(--font-body);
+  font: 600 .74rem var(--font-body);
 }
 
-.lesson-feedback { margin: 0; color: var(--color-text-muted); font-size: .82rem; font-weight: 750; }
-.lesson-feedback.is-success { color: var(--color-start-ink); }
-.lesson-feedback.is-error { color: var(--color-sprint-ink); }
+.lesson-feedback { margin: 0; color: var(--color-text-muted); font-size: .88rem; font-weight: 600; }
+.lesson-feedback.is-success { color: var(--color-success-ink); }
+.lesson-feedback.is-error { color: var(--color-danger-ink); }
 
 .combo-hint {
   margin: 0;
   padding: 2px 9px;
-  border: 1px solid color-mix(in srgb, var(--color-lessons) 55%, var(--color-border));
+  border: 1px solid color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
   border-radius: 8px;
-  background: var(--color-lessons-soft);
-  color: var(--color-lessons-ink);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-ink);
   font-size: .78rem;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .finger-section {
   padding: 6px 10px 8px;
   border-top: 1px solid var(--color-border);
-  background: color-mix(in srgb, var(--color-lessons-soft) 28%, var(--color-surface));
+  background: var(--color-surface-soft);
 }
 
 .finger-section.is-hidden { display: none; }
@@ -164,8 +164,8 @@
 .lesson-keyboard .key-legend--secondary { top: 3px; left: 5px; font-size: calc(.62rem * max(var(--key-scale), .72)); }
 .lesson-keyboard .key-legend--func { font-size: calc(.66rem * max(var(--key-scale), .72)); }
 .lesson-keyboard .key-legend--single { font-size: calc(.66rem * max(var(--key-scale), .72)); }
-.finger-section__title { margin: 0; color: var(--color-text-muted); font-size: .76rem; text-align: left; white-space: nowrap; }
-.finger-section__title strong { color: var(--module-ink, var(--color-lessons-ink)); }
+.finger-section__title { margin: 0; color: var(--color-text-muted); font-size: .84rem; text-align: left; white-space: nowrap; }
+.finger-section__title strong { color: var(--color-text); font-weight: 600; }
 
 /* Долоні симетричні: однакові колонки й однакова відстань до клавіатури. */
 .typing-guide {
@@ -185,19 +185,17 @@
 .hand-label {
   margin-bottom: 3px;
   color: var(--color-text-muted);
-  font-size: .6rem;
-  font-weight: 850;
-  letter-spacing: .06em;
-  text-transform: uppercase;
+  font-size: .75rem;
+  font-weight: 600;
 }
 
 .hand-visual { position: relative; width: 120px; height: 120px; }
-.hand-image { width: 100%; height: 100%; object-fit: contain; opacity: .68; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .22)); }
+.hand-image { width: 100%; height: 100%; object-fit: contain; opacity: .68; }
 .calibrated-hand--left .hand-image { transform: scaleX(-1); }
-html[data-theme="dark"] .hand-image { filter: invert(1) drop-shadow(0 2px 2px rgba(0, 0, 0, .35)); opacity: .75; }
+html[data-theme="dark"] .hand-image { filter: invert(1); opacity: .75; }
 
 /* Клавіатура всередині підказки не має власної рамки й фону. */
-.lesson-keyboard-wrap {
+.typing-guide .lesson-keyboard-wrap {
   flex: 0 0 auto;
   min-width: 0;
   padding: 0;
@@ -210,7 +208,7 @@ html[data-theme="dark"] .hand-image { filter: invert(1) drop-shadow(0 2px 2px rg
   border: 2px solid transparent;
   border-radius: 999px;
   opacity: .22;
-  transition: opacity .14s, filter .14s, transform .14s;
+  transition: opacity .14s, transform .14s;
 }
 
 .calibrated-hand--right .marker-index { left: 33.13%; top: 9.54%; width: 14%; height: 35%; }
@@ -225,19 +223,20 @@ html[data-theme="dark"] .hand-image { filter: invert(1) drop-shadow(0 2px 2px rg
 .calibrated-hand--left .marker-thumb { left: 71.43%; top: 33%; width: 26%; height: 26%; transform: rotate(34deg); }
 
 /* Ті самі кольори пальців, що й на клавіатурі. */
-.marker-pinky { background: rgba(225, 29, 99, .38); border-color: rgba(225, 29, 99, .78); color: #e11d63; }
-.marker-ring { background: rgba(124, 58, 237, .36); border-color: rgba(124, 58, 237, .78); color: #7c3aed; }
-.marker-middle { background: rgba(217, 119, 6, .38); border-color: rgba(217, 119, 6, .8); color: #d97706; }
-.marker-index { background: rgba(37, 99, 235, .36); border-color: rgba(37, 99, 235, .78); color: #2563eb; }
-.marker-thumb { background: rgba(13, 148, 136, .36); border-color: rgba(13, 148, 136, .78); color: #0d9488; }
+.finger-marker { background: color-mix(in srgb, var(--finger-color) 45%, transparent); border-color: var(--finger-color); }
+.marker-pinky { --finger-color: var(--finger-pinky); }
+.marker-ring { --finger-color: var(--finger-ring); }
+.marker-middle { --finger-color: var(--finger-middle); }
+.marker-index { --finger-color: var(--finger-index); }
+.marker-thumb { --finger-color: var(--finger-thumb); }
 
-.finger-marker.is-active { opacity: .98; filter: drop-shadow(0 0 7px currentColor); transform: scale(1.07); }
+.finger-marker.is-active { opacity: .98; transform: scale(1.07); }
 .calibrated-hand--right .marker-thumb.is-active { transform: rotate(-34deg) scale(1.07); }
 .calibrated-hand--left .marker-thumb.is-active { transform: rotate(34deg) scale(1.07); }
 
 
 /* Рядок слабких клавіш у підсумках. */
-.k-weak { margin: 10px 0 0; color: var(--module-ink, var(--color-primary-ink)); font-weight: 800; }
+.k-weak { margin: 10px 0 0; color: var(--module-ink, var(--color-primary-ink)); font-weight: 600; }
 
 @media (max-width: 1180px) {
   .typing-guide { gap: 12px; }
