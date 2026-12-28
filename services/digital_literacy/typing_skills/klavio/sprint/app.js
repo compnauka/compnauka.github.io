@@ -27,6 +27,7 @@
     hint: document.getElementById("hint-control"),
     extraToggle: document.getElementById("extra-toggle"),
     extra: document.getElementById("sprint-extra"),
+    summaryTitle: document.getElementById("summary-title"),
     summaryWeak: document.getElementById("summary-weak"),
     start: document.getElementById("start-button"),
     pause: document.getElementById("pause-button"),
@@ -188,7 +189,7 @@
     const combo = keyboard.setHint(expected(), visible.keyboard) || layouts.comboHintForCharacter(expected());
     if (combo) feedback(combo, "hint");
 
-    elements.field.setAttribute("aria-label", "Введіть: " + input.describeCharacter(expected()));
+    elements.field.setAttribute("aria-label", "Введи: " + input.describeCharacter(expected()));
   }
 
   function source() {
@@ -422,11 +423,13 @@
     state.weakKeys = weak;
     elements.summaryWeak.hidden = weak.length === 0;
     elements.weakPractice.hidden = weak.length === 0;
-    elements.summaryWeak.textContent = "Найчастіше помилявся: " + weak.join(", ");
+    elements.summaryWeak.textContent = "Найбільше помилок: " + weak.join(", ");
     elements.gameView.hidden = true;
     elements.summary.hidden = false;
     tones.complete();
-    elements.repeat.focus();
+    // Раунд спливає посеред друку: на кнопці пробіл чи Enter одразу запустив би нову гру.
+    elements.summaryTitle.tabIndex = -1;
+    elements.summaryTitle.focus();
   }
 
   function handleKey(event) {
@@ -460,9 +463,10 @@
       if (state.misses === hintModes.HINT_AFTER_MISSES) updateTargetText();
       tones.error();
       adapt(false);
-      const problem = input.issue(wanted, event, layouts.getLanguage());
-      elements.warning.hidden = problem !== "layout";
-      feedback(problem === "layout" ? "" : "Інша клавіша", "error");
+      const problem = input.errorHint(wanted, event, layouts);
+      elements.warning.hidden = problem.kind !== "layout";
+      // Caps Lock і Shift пояснюємо словами; саму ціль учень і так бачить.
+      feedback(problem.kind === "wrong" ? "Інша клавіша" : problem.message, "error");
       updateStats();
     }
   }

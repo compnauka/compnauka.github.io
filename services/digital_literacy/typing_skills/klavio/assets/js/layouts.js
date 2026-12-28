@@ -283,13 +283,20 @@
     return codes;
   }
 
+  // Для «ґ» системи просять різні клавіші: Windows — Ctrl+Alt, Mac — Option,
+  // Chromebook і Linux — правий Alt.
+  function gheModifier() {
+    const platform = typeof window !== "undefined" && window.navigator ? window.navigator.platform || "" : "";
+    if (/mac|iphone|ipad/i.test(platform)) return "Option";
+    if (/linux|cros/i.test(platform)) return "правий Alt";
+    return "Ctrl + Alt";
+  }
+
   // Коротка підказка «як натиснути», якщо однієї клавіші замало.
   function comboHintForCharacter(value, language) {
     const lang = resolve(language);
     if (requiresAltGraph(value, lang)) {
-      return value === "Ґ"
-        ? "Утримуй Ctrl + Alt + Shift і натисни Г"
-        : "Утримуй Ctrl + Alt і натисни Г";
+      return "Утримуй " + gheModifier() + (value === "Ґ" ? " + Shift" : "") + " і натисни Г";
     }
 
     return requiresShift(value, lang) ? "Утримуй Shift" : "";

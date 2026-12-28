@@ -2,16 +2,15 @@
    геометрія клавіатури — в assets/css/keyboard.css. */
 
 .sprint-main { padding-top: 12px; }
-.sprint-panel { --module-color: var(--color-sprint); --module-ink: var(--color-sprint-ink); overflow: hidden; }
+.sprint-panel { --module-color: var(--color-primary); --module-ink: var(--color-primary-ink); overflow: hidden; }
 
 .k-title { margin: 0; color: var(--module-ink); font-size: 1.1rem; white-space: nowrap; }
-.sprint-toolbar .segmented { --segmented-color: var(--color-sprint-ink); --segmented-soft: var(--color-sprint-soft); }
 .sprint-start { min-height: 38px; padding-inline: 20px; }
 .sprint-focus {
   margin: 0;
   padding: 4px 14px;
-  color: var(--color-sprint-ink);
-  font-weight: 750;
+  color: var(--color-primary-ink);
+  font-weight: 600;
 }
 
 /* «Додатково»: підказки й швидкість — згорнуті, з розумними типовими значеннями. */
@@ -25,10 +24,9 @@
   background: var(--color-surface-soft);
 }
 .sprint-extra[hidden] { display: none; }
-.sprint-extra .segmented { --segmented-color: var(--color-sprint-ink); --segmented-soft: var(--color-sprint-soft); }
 .sprint-extra .segmented button { min-height: 30px; }
 .sprint-extra__group { display: flex; align-items: center; gap: 8px; }
-.sprint-extra__group > span { color: var(--color-text-muted); font-size: .68rem; font-weight: 800; text-transform: uppercase; }
+.sprint-extra__group > span { color: var(--color-text-muted); font-size: .78rem; font-weight: 600; }
 
 .sprint-stats {
   display: flex;
@@ -41,26 +39,17 @@
 }
 
 .sprint-metrics { grid-template-columns: repeat(5, auto); }
-.pace span { color: var(--color-text-muted); font-size: .66rem; font-weight: 800; text-transform: uppercase; }
+.pace span { color: var(--color-text-muted); font-size: .78rem; font-weight: 600; }
 .pace { display: grid; min-width: 170px; flex: 1 1 170px; max-width: 300px; align-items: center; grid-template-columns: auto 1fr; gap: 8px; padding: 0 6px; }
-.pace .progress-track__fill { width: 50%; background: linear-gradient(90deg, var(--color-start), var(--color-words), var(--color-sprint)); }
+.pace .progress-track__fill { width: 50%; background: var(--color-primary); }
 
 .game-field {
   position: relative;
   height: 196px;
   overflow: hidden;
   outline: none;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--color-primary-soft) 35%, var(--color-surface)), var(--color-surface));
+  background: var(--color-surface);
   isolation: isolate;
-}
-
-.game-field::before {
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(90deg, transparent 0, transparent 79px, color-mix(in srgb, var(--color-border) 55%, transparent) 80px);
-  content: "";
-  opacity: .4;
-  pointer-events: none;
 }
 
 /* Небезпечний край. Перемикач напрямку переносить його на інший бік. */
@@ -70,9 +59,8 @@
   bottom: 0;
   width: 3px;
   height: 100%;
-  background: color-mix(in srgb, var(--color-sprint) 65%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 65%, transparent);
   content: "";
-  opacity: .55;
 }
 
 /* Крайній захід підгонки (KlavioFit): клавіатура вже мінімальна, тож знижуємо поле гри. */
@@ -87,7 +75,7 @@
   transform: translate(-50%, -50%);
   color: var(--color-text-muted);
   font-size: 1rem;
-  font-weight: 750;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -102,30 +90,27 @@
   align-items: center;
   justify-content: center;
   padding: 9px 16px;
-  border: 2px solid var(--color-sprint);
+  border: 2px solid var(--color-primary);
   border-bottom-width: 6px;
   border-radius: 16px;
   background: var(--color-surface);
-  box-shadow: 0 9px 22px color-mix(in srgb, var(--color-sprint) 18%, transparent);
   color: var(--color-text);
-  font: 850 clamp(1.6rem, 3.6vw, 2.4rem)/1 var(--font-heading);
+  font: 600 clamp(1.6rem, 3.6vw, 2.4rem)/1 var(--font-heading);
   white-space: nowrap;
   will-change: left;
 }
 
-.sprint-target.is-combo { border-color: var(--color-words); }
-.sprint-target.is-word { border-color: var(--color-primary); }
-.sprint-target #target-done { color: var(--color-start-ink); }
+.sprint-target #target-done { color: var(--color-success-ink); }
 
 .sprint-target__current {
   min-width: .6em;
-  border-bottom: 3px solid var(--color-sprint);
-  color: var(--color-sprint-ink);
+  border-bottom: 3px solid var(--color-primary);
+  color: var(--color-primary-ink);
   text-align: center;
 }
 
-.sprint-target.is-hit { transform: scale(1.08); opacity: 0; transition: transform .16s, opacity .16s; }
-.sprint-target.is-missed { border-color: var(--color-sprint); background: var(--color-sprint-soft); animation: miss-shake .22s ease; }
+.sprint-target.is-hit { opacity: 0; transition: transform .16s, opacity .16s; }
+.sprint-target.is-missed { border-color: var(--color-danger); background: var(--color-danger-soft); animation: miss-shake .22s ease; }
 @keyframes miss-shake { 30% { transform: translateX(-7px); } 70% { transform: translateX(7px); } }
 
 .sprint-feedback {
@@ -137,14 +122,14 @@
   margin: 0;
   transform: translateX(-50%);
   color: var(--color-text-muted);
-  font-size: .8rem;
-  font-weight: 800;
+  font-size: .92rem;
+  font-weight: 600;
   white-space: nowrap;
 }
 
-.sprint-feedback.is-good { color: var(--color-start-ink); }
-.sprint-feedback.is-error { color: var(--color-sprint-ink); }
-.sprint-feedback.is-hint { color: var(--color-lessons-ink); }
+.sprint-feedback.is-good { color: var(--color-success-ink); }
+.sprint-feedback.is-error { color: var(--color-danger-ink); }
+.sprint-feedback.is-hint { color: var(--color-primary-ink); }
 
 .sprint-pause-status {
   position: absolute;
@@ -154,7 +139,7 @@
   margin: 0;
   transform: translateX(-50%);
   color: var(--color-text);
-  font-weight: 750;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -184,18 +169,6 @@
 }
 
 .sprint-summary { max-width: 720px; margin: 38px auto; text-align: center; }
-
-.summary-bolt {
-  display: grid;
-  width: 60px;
-  height: 60px;
-  margin: 0 auto 10px;
-  place-items: center;
-  border-radius: 18px;
-  background: var(--color-sprint-soft);
-  color: var(--color-sprint);
-  font-size: 1.8rem;
-}
 
 .summary-metrics { grid-template-columns: repeat(5, 1fr); margin: 18px 0; }
 .sprint-summary > div > p { color: var(--color-text-muted); }

@@ -72,7 +72,7 @@
   }
 
   function layoutMismatch(language, key) {
-    return /\p{Letter}/u.test(key) && !(language === "en" ? /[a-z]/i : /[а-щьюяєіїґ]/i).test(key);
+    return /\p{Letter}/u.test(key) && !(language === "en" ? /[a-z]/i : /[а-щьюяєіїґʼ]/i).test(key);
   }
 
   const api = { DURATION, variants: passages.uk.length, create, timeLeft, enter, backspace, nextBlock, result, layoutMismatch };

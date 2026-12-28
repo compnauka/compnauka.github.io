@@ -44,7 +44,7 @@
   background: var(--color-surface);
   color: var(--color-text);
   font-family: var(--font-heading);
-  font-weight: 850;
+  font-weight: 600;
   user-select: none;
   transition: transform var(--transition-fast), background-color var(--transition-fast),
     border-color var(--transition-fast), opacity var(--transition-fast);
@@ -60,7 +60,6 @@
   height: 2px;
   border-radius: 2px;
   background: currentColor;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .45);
   content: "";
   opacity: .72;
 }
@@ -72,17 +71,11 @@
 .keyboard-key.is-unavailable { opacity: .34; }
 
 /* ---- Кольори пальців ------------------------------------------- */
-.keyboard-key[data-finger="pinky"] { --finger-color: #e11d63; }
-.keyboard-key[data-finger="ring"] { --finger-color: #7c3aed; }
-.keyboard-key[data-finger="middle"] { --finger-color: #d97706; }
-.keyboard-key[data-finger="index"] { --finger-color: #2563eb; }
-.keyboard-key[data-finger="thumb"] { --finger-color: #0d9488; }
-
-html[data-theme="dark"] .keyboard-key[data-finger="pinky"] { --finger-color: #fb7185; }
-html[data-theme="dark"] .keyboard-key[data-finger="ring"] { --finger-color: #c4b5fd; }
-html[data-theme="dark"] .keyboard-key[data-finger="middle"] { --finger-color: #fbbf24; }
-html[data-theme="dark"] .keyboard-key[data-finger="index"] { --finger-color: #60a5fa; }
-html[data-theme="dark"] .keyboard-key[data-finger="thumb"] { --finger-color: #5eead4; }
+.keyboard-key[data-finger="pinky"] { --finger-color: var(--finger-pinky); }
+.keyboard-key[data-finger="ring"] { --finger-color: var(--finger-ring); }
+.keyboard-key[data-finger="middle"] { --finger-color: var(--finger-middle); }
+.keyboard-key[data-finger="index"] { --finger-color: var(--finger-index); }
+.keyboard-key[data-finger="thumb"] { --finger-color: var(--finger-thumb); }
 
 /* ---- Написи на ковпачках --------------------------------------- */
 .key-legend {
@@ -96,7 +89,7 @@ html[data-theme="dark"] .keyboard-key[data-finger="thumb"] { --finger-color: #5e
   left: 6px;
   color: var(--color-text-muted);
   font-size: .62rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .key-legend--primary {
@@ -104,7 +97,7 @@ html[data-theme="dark"] .keyboard-key[data-finger="thumb"] { --finger-color: #5e
   bottom: 5px;
   color: var(--color-text);
   font-size: .92rem;
-  font-weight: 900;
+  font-weight: 700;
 }
 
 .key-legend--single {
@@ -112,7 +105,7 @@ html[data-theme="dark"] .keyboard-key[data-finger="thumb"] { --finger-color: #5e
   transform: translate(-50%, -50%);
   color: var(--color-text-muted);
   font-size: .66rem;
-  font-weight: 800;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -122,46 +115,35 @@ html[data-theme="dark"] .keyboard-key[data-finger="thumb"] { --finger-color: #5e
   left: 6px;
   color: var(--color-text-muted);
   font-size: clamp(.5rem, calc(var(--key-height) * .25), .66rem);
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -.01em;
   white-space: nowrap;
 }
 
 /* ---- Стани ------------------------------------------------------ */
-.virtual-keyboard.has-hint .keyboard-key.is-target {
-  z-index: 2;
-  transform: translateY(-3px) scale(1.06);
-  border-color: var(--color-words);
-  background: var(--color-words-soft);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-words) 32%, transparent);
+/* Потрібна клавіша світиться кольором свого пальця — тим самим, що й на долоні. */
+.virtual-keyboard.has-hint .keyboard-key:is(.is-target, .is-modifier-target) {
+  border-color: var(--finger-color);
+  background: color-mix(in srgb, var(--finger-color) 24%, var(--color-surface));
+  box-shadow: 0 0 0 2px var(--finger-color);
   opacity: 1;
 }
 
-.virtual-keyboard.has-hint .keyboard-key.is-target .key-legend--func,
-.virtual-keyboard.has-hint .keyboard-key.is-target .key-legend--primary,
-.virtual-keyboard.has-hint .keyboard-key.is-target .key-legend--single {
-  color: color-mix(in srgb, var(--color-words) 72%, var(--color-text));
-}
+.virtual-keyboard.has-hint .keyboard-key.is-target { z-index: 2; transform: translateY(-2px); }
 
-/* Додаткова клавіша комбінації — Shift або AltGr для «ґ». */
-.virtual-keyboard.has-hint .keyboard-key.is-modifier-target {
-  border-color: var(--color-lessons);
-  background: var(--color-lessons-soft);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-lessons) 28%, transparent);
-  opacity: 1;
-}
+.virtual-keyboard.has-hint .keyboard-key:is(.is-target, .is-modifier-target) .key-legend { color: var(--color-text); }
 
 .keyboard-key.is-pressed-correct {
-  border-color: var(--color-start);
-  background: var(--color-start-soft);
-  color: var(--color-start);
+  border-color: var(--color-success);
+  background: var(--color-success-soft);
+  color: var(--color-success);
   opacity: 1;
 }
 
 .keyboard-key.is-pressed-error {
-  border-color: var(--color-sprint);
-  background: var(--color-sprint-soft);
-  color: var(--color-sprint);
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
   opacity: 1;
 }
 
@@ -170,14 +152,14 @@ html[data-theme="dark"] .keyboard-key[data-finger="thumb"] { --finger-color: #5e
   position: relative;
   padding: 11px 12px 15px;
   border: 1px solid color-mix(in srgb, var(--color-border-strong) 80%, var(--color-text));
-  border-radius: 16px;
-  background: linear-gradient(155deg, color-mix(in srgb, var(--color-surface-soft) 82%, #ffffff), color-mix(in srgb, var(--color-surface-soft) 86%, var(--color-border)));
-  box-shadow: 0 6px 0 color-mix(in srgb, var(--color-border-strong) 68%, var(--color-text-muted)), 0 12px 22px rgba(15, 23, 42, .15), inset 0 1px 0 rgba(255, 255, 255, .72);
+  border-radius: 14px;
+  background: var(--color-surface-soft);
+  box-shadow: 0 5px 0 var(--color-border-strong);
 }
 
 html[data-theme="dark"] .device-keyboard {
-  background: linear-gradient(155deg, #26354a, #172338);
-  box-shadow: 0 6px 0 #08111f, 0 12px 22px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255, 255, 255, .08);
+  background: var(--color-surface);
+  box-shadow: 0 5px 0 #0b0d0f;
 }
 
 html[data-theme="dark"] .keyboard-key {
@@ -197,7 +179,7 @@ html[data-theme="dark"] .keyboard-key {
   margin-bottom: 7px;
   color: var(--color-text-muted);
   font-size: .78rem;
-  font-weight: 750;
+  font-weight: 600;
   text-align: center;
 }
 

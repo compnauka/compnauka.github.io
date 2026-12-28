@@ -87,6 +87,7 @@
     introVisible: false,
     running: false,
     inputLocked: false,
+    summaryTimer: null,
     // Позначки «✓» в межах сесії — окремо для кожної мови друку.
     completedInSession: { uk: new Set(), en: new Set() },
     statsInterval: null,
@@ -214,7 +215,7 @@
   function updateText() {
     field.setPosition(state.position);
     state.shownPosition = state.position;
-    elements.lessonStage.setAttribute("aria-label", "Введіть символ: " + input.describeCharacter(currentCharacter()));
+    elements.lessonStage.setAttribute("aria-label", "Введи символ: " + input.describeCharacter(currentCharacter()));
   }
 
   function markMistake() {
@@ -339,6 +340,7 @@
   // Той самий екран для уроку й для вправи (drillWeak — слабкі символи вправи або null).
   function startLesson(lesson, drillWeak) {
     stopStatsInterval();
+    window.clearTimeout(state.summaryTimer);
     state.lessonId = lesson.id;
     state.lesson = lesson;
     state.drillWeak = drillWeak;
@@ -356,7 +358,7 @@
     elements.layoutWarning.hidden = true;
     elements.lessonStage.classList.remove("is-error");
     keyboard.clearPressed();
-    setFeedback("Починай, коли готовий");
+    setFeedback("Можна починати");
     buildText();
     updateText();
     updateProgress();
@@ -387,7 +389,7 @@
     state.pendingWeak = isDrill ? [] : core.weakKeys(state.errorCounts, state.lesson.text, 3);
     elements.summaryWeak.hidden = state.pendingWeak.length === 0;
     elements.summaryDrill.hidden = state.pendingWeak.length === 0;
-    elements.summaryWeak.textContent = "Найчастіше помилявся: " + state.pendingWeak.join(", ");
+    elements.summaryWeak.textContent = "Найбільше помилок: " + state.pendingWeak.join(", ");
     elements.summaryRetry.textContent = "Заново";
     elements.summaryAccuracy.textContent = accuracy + "%";
     elements.summaryCpm.textContent = String(metricsApi.cpm(state.metrics));
@@ -403,7 +405,7 @@
       elements.summaryTitle.textContent = "Дуже точно!";
       elements.summaryMessage.textContent = hasNext ? "Переходь до наступного уроку." : "Курс завершено. Можеш обрати урок для повторення.";
     } else {
-      elements.summaryTitle.textContent = accuracy >= 85 ? "Гарна робота!" : "Перш за все — точність";
+      elements.summaryTitle.textContent = accuracy >= 85 ? "Гарна робота!" : "Передусім точність";
       const hasWeak = state.pendingWeak.length > 0;
       recommended = hasWeak ? elements.summaryDrill : elements.summaryRetry;
       elements.summaryMessage.textContent = hasWeak
@@ -412,7 +414,7 @@
     }
 
     elements.summaryNext.textContent = isDrill ? "Повернутися до уроку " + state.lessonId :
-      hasNext ? "Наступний урок →" : "Обрати урок";
+      hasNext ? "Наступний урок" : "Обрати урок";
     [elements.summaryRetry, elements.summaryDrill, elements.summaryNext].forEach(function (button) {
       button.classList.toggle("button--primary", button === recommended);
       button.classList.toggle("button--secondary", button !== recommended);
@@ -423,8 +425,8 @@
     recommended.focus();
   }
 
+  // Без пауз між літерами: під час швидкого друку наступне натискання не можна губити.
   function handleCorrect(event) {
-    state.inputLocked = true;
     metricsApi.recordCorrect(state.metrics);
     state.position += 1;
     state.misses = 0;
@@ -439,17 +441,14 @@
     tones.correct();
 
     if (state.position >= state.lesson.text.length) {
-      window.setTimeout(showSummary, 300);
+      state.inputLocked = true;
+      state.summaryTimer = window.setTimeout(showSummary, 300);
       return;
     }
 
-    window.setTimeout(function () {
-      state.inputLocked = false;
-      updateText();
-      updateHints();
-      setFeedback("Продовжуй у своєму темпі");
-      elements.lessonStage.focus({ preventScroll: true });
-    }, 105);
+    updateText();
+    updateHints();
+    elements.lessonStage.focus({ preventScroll: true });
   }
 
   function handleError(event, expected) {
@@ -549,10 +548,18 @@
     }).observe(elements.lessonText);
   }
 
+  // Українське попередження з позначеними клавішами вже є в розмітці.
+  const ukrainianWarning = Array.from(elements.layoutWarning.childNodes);
+  function updateLayoutWarning() {
+    if (layouts.getLanguage() === "en") elements.layoutWarning.textContent = layouts.layoutWarningText();
+    else elements.layoutWarning.replaceChildren.apply(elements.layoutWarning, ukrainianWarning);
+  }
+
   // Зміна мови друку без перезавантаження: новий курс, нова клавіатура, урок 1 нової мови.
   // Фокус повертаємо у вправу, щоб друкувати можна було одразу.
   function applyLanguage() {
     keyboard.setLanguage();
+    updateLayoutWarning();
     state.drillWeak = null;
     state.lessonId = 1;
     state.lesson = course().lessons[0];
@@ -562,6 +569,7 @@
 
   window.addEventListener("klavio:lang-change", applyLanguage);
 
+  updateLayoutWarning();
   buildLessonSelect();
   buildDifficultyControl();
   loadLesson(1);

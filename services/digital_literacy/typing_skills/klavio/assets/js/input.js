@@ -14,7 +14,9 @@
   "use strict";
 
   const APOSTROPHES = /['ʼ’]/g;
-  const UKRAINIAN_CHARACTER = /[а-яіїєґА-ЯІЇЄҐ]/;
+  const UKRAINIAN_CHARACTER = /[а-яёіїєґА-ЯЁІЇЄҐ]/;
+  // Цих літер немає в українській розкладці: отже, у системі ввімкнено російську.
+  const RUSSIAN_ONLY_CHARACTER = /^[ыэъё]$/i;
 
   const MODIFIER_CODES = ["ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight"];
 
@@ -47,8 +49,14 @@
     return flags.every(function (flag) { return !event[flag]; });
   }
 
+  // На Mac «ґ» набирають як Option+Г: приходить лише altKey, а символ уже готовий.
+  function isOptionGhe(event) {
+    return Boolean(event.altKey && !event.ctrlKey && /^ґ$/i.test(event.key));
+  }
+
   function isSystemCombination(event) {
     if (event.repeat || event.metaKey) return true;
+    if (isOptionGhe(event)) return false;
     if (isLoneModifier(event)) return false;
     if (isAltGraph(event)) return false;
     return Boolean(event.ctrlKey || event.altKey);
@@ -72,17 +80,9 @@
 
   function matchesCharacter(expected, event) {
     if (expected === " ") return event.code === "Space";
-    const wanted = normalizeCharacter(expected);
-    const actual = normalizeCharacter(event.key);
-
-    // У цій шкільній схемі «ґ» — це саме Ctrl+Alt+Г. Перевіряємо
-    // і символ, і фізичну клавішу, щоб випадкова інша схема не
-    // навчала дитину неправильного руху.
-    if (wanted.toLocaleLowerCase("uk-UA") === "ґ") {
-      return actual === wanted && isAltGraph(event) && event.code === "KeyU";
-    }
-
-    return wanted === actual;
+    // Порівнюємо лише символ: «ґ» на Windows — Ctrl+Alt+Г, на Chromebook і Linux — AltGr+Г
+    // без ознак ctrl/alt, на Mac — Option+Г, а в деяких розкладках це окрема клавіша.
+    return normalizeCharacter(expected) === normalizeCharacter(event.key);
   }
 
   // language — мова друку ("uk" за замовчуванням або "en"): "layout" означає, що в системі
@@ -93,7 +93,8 @@
 
     if (language === "en") {
       if (UKRAINIAN_CHARACTER.test(actual) && !UKRAINIAN_CHARACTER.test(wanted)) return "layout";
-    } else if (UKRAINIAN_CHARACTER.test(wanted) && /^[a-z]$/i.test(actual)) return "layout";
+    } else if (RUSSIAN_ONLY_CHARACTER.test(actual) ||
+      (UKRAINIAN_CHARACTER.test(wanted) && /^[a-z]$/i.test(actual))) return "layout";
     if (wanted !== actual && wanted.toLocaleLowerCase("uk-UA") === actual.toLocaleLowerCase("uk-UA")) return "case";
     return "wrong";
   }
@@ -131,7 +132,7 @@
       if (caps) return { kind, message: "Увімкнено Caps Lock — вимкни його й утримуй Shift" };
 
       const combo = layouts && typeof layouts.comboHintForCharacter === "function" ? layouts.comboHintForCharacter(wanted, language) : "";
-      if (combo.indexOf("Ctrl") !== -1) return { kind, message: combo };
+      if (combo.indexOf("натисни Г") !== -1) return { kind, message: combo };
 
       const hints = layouts && typeof layouts.hintsForCharacter === "function" ? layouts.hintsForCharacter(wanted, language) : [];
       const shift = hints[1];
