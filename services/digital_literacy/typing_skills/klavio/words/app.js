@@ -140,10 +140,24 @@
     return state.mode === "test" || state.scope === "all" ? null : core.learnedCharacters(course().lessons, Number(state.scope));
   }
 
-  function levelItems() {
+  function levelSource() {
     const content = data.getContent(layouts.getLanguage());
-    const source = state.mode === "sentences" ? content.sentences[state.difficulty] : content.pools[state.difficulty];
-    return core.filterByLearned(source, learned());
+    return state.mode === "sentences" ? content.sentences[state.difficulty] : content.pools[state.difficulty];
+  }
+
+  function levelItems() {
+    return core.filterByLearned(levelSource(), learned());
+  }
+
+  // Уроки, для яких у цьому режимі ще немає жодного завдання, обрати не можна.
+  function updateScopeOptions() {
+    const filtered = state.mode === "words" || state.mode === "sentences";
+    const source = filtered ? levelSource() : [];
+    const lessons = course().lessons;
+    Array.from(elements.scope.options).forEach(function (option) {
+      option.disabled = filtered && option.value !== "all" &&
+        core.filterByLearned(source, core.learnedCharacters(lessons, Number(option.value))).length === 0;
+    });
   }
 
   function allWords() {
@@ -214,6 +228,7 @@
       button.setAttribute("aria-pressed", String(button.dataset.difficulty === state.difficulty));
     });
     elements.scope.value = state.scope;
+    updateScopeOptions();
     elements.difficulty.hidden = state.mode === "custom";
     elements.customEdit.hidden = state.mode !== "custom" || customText.isVisible();
     elements.customSummaryEdit.hidden = state.mode !== "custom";
@@ -252,7 +267,7 @@
   function updateText() {
     field.setPosition(state.position);
     if (state.test) return;
-    elements.stage.setAttribute("aria-label", "Введіть символ: " + input.describeCharacter(currentCharacter()));
+    elements.stage.setAttribute("aria-label", "Введи символ: " + input.describeCharacter(currentCharacter()));
   }
 
   // Режим підказок: клавіатура й долоні за правилами «Уроків»; після двох помилок підказка з'являється.
@@ -336,7 +351,7 @@
       updateProgress();
       updateMetrics();
       updateHints();
-      feedback(note ? note.message : "Починай, коли готовий", note ? note.kind : "");
+      feedback(note ? note.message : "Можна починати", note ? note.kind : "");
     }
     elements.warning.hidden = true;
     elements.stage.classList.remove("is-error");
@@ -363,7 +378,7 @@
     const items = levelItems();
     const kind = state.mode;
     if (items.length === 0) {
-      begin([], { message: "Для цього набору літер слів ще немає — обери пізніший урок або «Усі літери».", kind: "error" });
+      begin([], { message: "Для цього набору літер завдань ще немає — обери пізніший урок або «Усі літери».", kind: "error" });
       return;
     }
     const note = items.length < MIN_ITEMS[kind]
@@ -488,18 +503,21 @@
     }
     const hasWeak = state.pendingWeak.length > 0 && weakWords(state.pendingWeak).length > 0;
     elements.summaryWeak.hidden = state.pendingWeak.length === 0;
-    elements.summaryWeak.textContent = "Найчастіше помилявся: " + state.pendingWeak.join(", ");
+    elements.summaryWeak.textContent = "Найбільше помилок: " + state.pendingWeak.join(", ");
     elements.summaryDrill.hidden = !hasWeak;
     elements.practice.hidden = true;
     elements.summary.hidden = false;
     tones.complete();
-    elements.repeat.focus();
+    // Час тесту спливає посеред друку: на кнопці пробіл чи Enter одразу запустив би новий тест.
+    elements.summaryTitle.tabIndex = -1;
+    if (state.test) elements.summaryTitle.focus();
+    else elements.repeat.focus();
   }
 
   // ---- Введення ---------------------------------------------------------
 
+  // Без пауз між літерами: під час швидкого друку наступне натискання не можна губити.
   function handleCorrect(event) {
-    state.locked = true;
     metricsApi.recordCorrect(state.metrics);
     state.position += 1;
     state.misses = 0;
@@ -513,17 +531,14 @@
     tones.correct();
 
     if (state.position >= state.text.length) {
+      state.locked = true;
       state.advanceTimer = window.setTimeout(showSummary, 300);
       return;
     }
 
-    state.advanceTimer = window.setTimeout(function () {
-      state.locked = false;
-      updateText();
-      updateHints();
-      feedback("Продовжуй у своєму темпі");
-      elements.stage.focus({ preventScroll: true });
-    }, 105);
+    updateText();
+    updateHints();
+    elements.stage.focus({ preventScroll: true });
   }
 
   function handleError(event, expected) {

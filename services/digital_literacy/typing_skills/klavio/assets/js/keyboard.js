@@ -91,13 +91,17 @@
       });
     }
 
+    const flashTimers = new Map();
+
     function flash(code, className, duration) {
       const key = keys.get(code);
       if (!key) return;
       key.classList.remove("is-pressed-correct", "is-pressed-error");
       void key.offsetWidth;
       key.classList.add(className);
-      window.setTimeout(function () { key.classList.remove(className); }, duration || 180);
+      // Під час швидкого друку ту саму клавішу натискають знову раніше, ніж згасне попередній спалах.
+      window.clearTimeout(flashTimers.get(key));
+      flashTimers.set(key, window.setTimeout(function () { key.classList.remove(className); }, duration || 180));
     }
 
     return {
