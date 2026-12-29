@@ -27,7 +27,8 @@ const HubSearch = (() => {
   }
   const fits = (word, pattern) => pattern[0] === '=' ? word === pattern.slice(1) : word.startsWith(pattern);
   function patterns(word) {
-    if (/^\d+$/.test(word)) return ['=' + word];
+    // Keep the trainer's proper name intact: «клаві» also matches «клавіатура».
+    if (word === 'клавіо' || /^\d+$/.test(word)) return ['=' + word];
     const group = groups.find(g => g.some(p => fits(word, p)));
     // "гра" must not find "графіка" or "грамотність".
     if (group?.includes('=' + word)) return group;

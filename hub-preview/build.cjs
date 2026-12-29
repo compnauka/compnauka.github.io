@@ -159,6 +159,7 @@ for (const service of [...all, ...categories.flatMap(c => c.services)]) {
 // Found by search only. The catalog and its counters do not include them.
 const projects = [
   {name:'ОС «Віконце»', link:'https://os.itnauka.org/', illustration:'hero',
+    aliases:'операційна система',
     description:'Навчальний робочий стіл у браузері. Малюй, набирай текст і працюй із файлами.'},
   ...projectGroups.flatMap(g => g.items.map(p => ({name:p.name, link:p.url,
     illustration:p.image.replace(/^assets\//, ''), description:p.description, aliases:g.title})))

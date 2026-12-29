@@ -53,6 +53,11 @@
       metricsApi.accuracy(metrics) + "%. Натисни Enter, щоб спробувати ще, або обери тренажер нижче.";
   }
 
+  document.getElementById("theme-toggle").addEventListener("click", function (event) {
+    // Після кліку можна одразу друкувати. Для Enter і пробілу зберігаємо фокус.
+    if (event.detail > 0) this.blur();
+  });
+
   document.addEventListener("keydown", function (event) {
     if (event.defaultPrevented) return;
     const active = document.activeElement;

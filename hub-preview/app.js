@@ -105,6 +105,9 @@
       const missing = fullCatalog ? hubProjects : [...hubServices, ...hubProjects];
       fragment.innerHTML = missing.map(s => HubCards.card(s, body.dataset.root)).join('');
       all = [...(fullCatalog ? local : []), ...index(fragment.content)];
+      // The featured OS precedes exercises that only mention an operating system.
+      const os = all.findIndex(({card}) => card.querySelector('.card-link').href === 'https://os.itnauka.org/');
+      if (os > 0) all.unshift(...all.splice(os, 1));
     }
     return all;
   }

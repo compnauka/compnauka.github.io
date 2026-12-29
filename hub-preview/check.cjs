@@ -20,6 +20,9 @@ const {CATEGORIES,SUPPORT_PROJECT_CARD}=require('node:vm').runInNewContext(
    await page.evaluate(()=>document.fonts.ready);
    assert.equal(await page.evaluate(()=>document.body.scrollWidth),width);
    assert.equal(await page.locator('#grid .card:visible').count(),6);
+   for(const name of ['Facebook','Instagram','TikTok','LinkedIn']){
+    assert.ok(await page.getByRole('link',{name,exact:true}).locator('svg').isVisible());
+   }
    const issues=await page.evaluate(async()=>{
     const errors=[];
     const images=[...document.querySelectorAll('.hero img,.grid img')];
@@ -85,12 +88,25 @@ const {CATEGORIES,SUPPORT_PROJECT_CARD}=require('node:vm').runInNewContext(
   assert.equal(await page.locator('#sidebar [aria-current]').textContent(),'Усі сервіси');
   assert.equal(await page.locator('#grid .card:visible').count(),unique.size);
   assert.deepEqual(await page.locator('#grid .card-link').evaluateAll(nodes=>nodes.map(a=>a.href)),[...unique]);
+  const hits=page.locator('#grid .card:visible h3');
+  await page.fill('#search','Клавіо');
+  assert.deepEqual(await hits.allTextContents(),['Клавіо']);
+  await page.fill('#search','операційна система');
+  assert.equal(await hits.first().textContent(),'ОС «Віконце»');
   await page.fill('#search','Python');
   assert.ok(await page.locator('#grid .card:visible').count());
   await page.fill('#search','');
   assert.equal(await page.locator('#grid .card:visible').count(),unique.size);
   const files=await page.evaluate(()=>[...document.querySelectorAll('a,img')].map(x=>x.href||x.src).filter(u=>u?.startsWith('file:')));
   assert.deepEqual(files.filter(x=>!fs.existsSync(fileURLToPath(x))),[]);
+  await page.goto(new URL('../services/digital_literacy/typing_skills/klavio/index.html',url).href);
+  await page.click('#theme-toggle');
+  await page.evaluate(()=>document.activeElement.dispatchEvent(
+   new KeyboardEvent('keydown',{key:'м',code:'KeyV',bubbles:true})));
+  assert.equal(await page.locator('.try__done').textContent(),'м');
+  await page.focus('#theme-toggle');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'theme-toggle');
   assert.deepEqual(errors,[]);
   console.log('OK: '+CATEGORIES.length+' categories, '+unique.size+' unique services');
  }finally{await browser.close()}
