@@ -175,7 +175,7 @@
     course().lessons.forEach(function (lesson) {
       const option = document.createElement("option");
       option.value = String(lesson.id);
-      option.textContent = "До уроку " + lesson.id + " (" + lesson.focus + ")";
+      option.textContent = "Після уроку " + lesson.id + " (" + lesson.focus + ")";
       elements.scope.appendChild(option);
     });
     elements.scope.value = state.scope;
@@ -378,11 +378,11 @@
     const items = levelItems();
     const kind = state.mode;
     if (items.length === 0) {
-      begin([], { message: "Для цього набору літер завдань ще немає — обери пізніший урок або «Усі літери».", kind: "error" });
+      begin([], { message: "Із цих літер ще не скласти завдань. Обери пізніший урок або «Усі літери».", kind: "error" });
       return;
     }
     const note = items.length < MIN_ITEMS[kind]
-      ? { message: "Для цього уроку знайдено лише " + items.length + " — вправа повторюватиметься. Обери пізніший урок для різноманіття.", kind: "error" }
+      ? { message: "Завдань із цими літерами небагато (" + items.length + "), тож вони повторюватимуться. Обери пізніший урок, щоб їх побільшало.", kind: "error" }
       : null;
     begin(runtime.buildRound(items, ROUND_SIZE[kind]), note);
   }
@@ -470,8 +470,8 @@
     if (previous) {
       const difference = result.cpm - previous.cpm;
       const change = difference > 0 ? "+" + difference : String(difference);
-      elements.summaryComparison.textContent = "До попередньої спроби: " + change +
-        " симв/хв · точність " + previous.accuracy + "% → " + result.accuracy + "%";
+      elements.summaryComparison.textContent = "Порівняно з попередньою спробою: " + change +
+        " симв./хв · точність " + previous.accuracy + "% → " + result.accuracy + "%";
     }
     previousTests[test.language] = result;
     elements.summaryAccuracy.textContent = result.accuracy + "%";
@@ -487,8 +487,8 @@
     stopTimer();
     elements.summaryTitle.textContent = state.test ? "Тест швидкості завершено" : "Вправу завершено";
     elements.summaryNote.textContent = state.test
-      ? "Швидкість — кількість правильно введених символів за хвилину. Точність враховує всі спроби введення."
-      : "Рівний і точний друк важливіший за поспіх.";
+      ? "Швидкість — це кількість правильних символів за хвилину. На точність впливають і виправлені помилки."
+      : "Друкувати точно важливіше, ніж швидко.";
     elements.repeat.textContent = state.test ? "Повторити тест" : "Заново";
     elements.summaryRetest.hidden = !state.testDrillText;
     if (state.test) {

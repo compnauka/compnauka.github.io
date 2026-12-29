@@ -53,8 +53,8 @@
       const result = options.inspect(field.value);
       const messages = [];
       if (result.tooLong) messages.push("Скороти уривок до " + MAX_LENGTH + " символів.");
-      if (result.unsupported.size) messages.push("Непідтримувані символи для цієї розкладки: " + list(result.unsupported) + ". Заміни або видали їх.");
-      if (result.unlearned.size) messages.push("Поза межами вибраного уроку: " + list(result.unlearned) + ".");
+      if (result.unsupported.size) messages.push("Цих символів немає в розкладці: " + list(result.unsupported) + ". Заміни або видали їх.");
+      if (result.unlearned.size) messages.push("До вибраного уроку ці символи ще не вивчали: " + list(result.unlearned) + ".");
       warning.textContent = messages.join(" ");
       submit.disabled = !result.text || result.tooLong || result.unsupported.size > 0;
       field.setAttribute("aria-invalid", String(result.tooLong || result.unsupported.size > 0));

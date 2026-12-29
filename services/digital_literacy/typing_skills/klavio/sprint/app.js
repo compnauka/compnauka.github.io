@@ -254,7 +254,7 @@
     state.streak = 0;
     adapt(false);
     elements.target.classList.add("is-missed");
-    feedback("Не встиг — наступна ціль", "error");
+    feedback("Пропущено", "error");
     tones.error();
     updateStats();
     state.nextTargetAt = now + 230;
@@ -415,10 +415,10 @@
     elements.summaryStreak.textContent = String(state.maxStreak);
     elements.summaryMissed.textContent = String(state.missed);
     elements.summaryMessage.textContent = accuracy() >= 90
-      ? "Точність збережено навіть у швидкому темпі."
+      ? "Швидко й точно. Чудовий результат!"
       : accuracy() >= 70
         ? "Гарний темп. Наступного разу спробуй друкувати трохи точніше."
-        : "Зменш швидкість і спочатку поверни точність.";
+        : "Обери меншу швидкість і друкуй точніше.";
     const weak = weakApi.weakKeys(state.errorCounts, "", 3);
     state.weakKeys = weak;
     elements.summaryWeak.hidden = weak.length === 0;

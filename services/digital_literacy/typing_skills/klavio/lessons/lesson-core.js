@@ -204,7 +204,7 @@
   }
 
   const SIDE = { left: "лівий", right: "правий" };
-  const ROW_NAMES = { 1: "у верхньому ряду", 2: "на домашньому ряду", 3: "у нижньому ряду" };
+  const ROW_NAMES = { 1: "у верхньому ряду", 2: "у середньому ряду", 3: "у нижньому ряду" };
 
   // «правий мізинець», «лівий вказівний палець».
   function fingerPhrase(hint) {
@@ -212,8 +212,8 @@
     return side + " " + hint.name + (hint.name === "мізинець" ? "" : " палець");
   }
 
-  // Де клавіша: рядок і сусід у тому ж рядку («на домашньому ряду, праворуч від Д»).
-  // Фраза без підмета: «на домашньому ряду, праворуч від Д». Порожня, якщо сусідніх літер немає.
+  // Де клавіша: рядок і сусід у тому ж рядку («у середньому ряду, праворуч від Д»).
+  // Фраза без підмета: «у середньому ряду, праворуч від Д». Порожня, якщо сусідніх літер немає.
   function positionPhrase(character, layouts, language) {
     const wanted = lowerCase(character);
     const rows = language === "en" && layouts.englishRows ? layouts.englishRows : layouts.ukrainianRows;
@@ -261,7 +261,8 @@
         const shiftHand = hints[1] ? SIDE[hints[1].hand] : "";
         const phrase = positionPhrase(key, layouts, lang);
         const note = notes[key] ? notes[key].replace("{shift}", shiftHand) : phrase ? phrase + "." : "";
-        if (note) lines.push(labelOf(key) + ": " + note);
+        const label = labelOf(key);
+        if (note) lines.push(label.charAt(0).toLocaleUpperCase("uk-UA") + label.slice(1) + ": " + note);
       });
       if (!parts.length) return null;
       return { title: "Нові клавіші: " + parts.join(", "), lines: lines };

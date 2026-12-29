@@ -72,7 +72,7 @@ const CATEGORIES = [
       {
         name: "Клавіо",
         description: "Система тренажерів: пошук клавіш, уроки сліпого друку, слова та швидкісний спринт.",
-        link: "services/digital_literacy/typing_skills/klavio/index.html",
+        link: "https://klavio.itnauka.org/",
         image: "images/klavio.webp",
         tags: ["3-4 класи", "Клавіатура"]
       },
@@ -755,7 +755,7 @@ const SAME_TAB_SERVICE_LINKS = new Set([
   "services/digital_literacy/typing_skills/key_ppo/index.html",
   "services/digital_literacy/typing_skills/key_puzzle/index.html",
   "services/digital_literacy/typing_skills/keymaster/index.html",
-  "services/digital_literacy/typing_skills/klavio/index.html",
+  "https://klavio.itnauka.org/",
   "services/digital_literacy/typing_skills/typing_lesson/index.html",
   "services/digital_literacy/typing_skills/tyts/index.html",
   "services/digital_literacy/typing_skills/urls_typing/index.html",

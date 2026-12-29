@@ -464,7 +464,7 @@ test("lessonIntro: палець і положення клавіші берут�
   });
 
   assert.equal(lessonCore.lessonIntro(lessonData.lessons[5], layouts, special).title, "Нова клавіша: Ж — правий мізинець");
-  assert.deepEqual(lessonCore.lessonIntro(lessonData.lessons[5], layouts, special).lines, ["Вона на домашньому ряду, праворуч від Д."]);
+  assert.deepEqual(lessonCore.lessonIntro(lessonData.lessons[5], layouts, special).lines, ["Вона у середньому ряду, праворуч від Д."]);
   assert.match(lessonCore.lessonIntro(lessonData.lessons[1], layouts, special).title, /правий середній палець/);
   assert.match(lessonCore.lessonIntro(lessonData.lessons[30], layouts, special).lines[0], /лівий Shift/);
   assert.deepEqual(lessonCore.lessonIntro(lessonData.lessons[32], layouts, special).lines, ["Утримуй Ctrl + Alt і натисни Г."]);
