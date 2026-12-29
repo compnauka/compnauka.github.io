@@ -14,12 +14,14 @@ const {CATEGORIES,SUPPORT_PROJECT_CARD}=require('node:vm').runInNewContext(
   page.setDefaultTimeout(4500);
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  for(const width of [1440,390,320,1080,768]){
+  for(const width of [1920,1440,1360,1359,390,320,1080,768]){
    await page.setViewportSize({width,height:width>1000?940:844});
    await page.goto(url);
    await page.evaluate(()=>document.fonts.ready);
    assert.equal(await page.evaluate(()=>document.body.scrollWidth),width);
-   assert.equal(await page.locator('#grid .card:visible').count(),6);
+   assert.equal(await page.locator('#grid .card:visible').count(),width>=1360?8:6);
+   const columns=await page.locator('#grid').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
+   assert.equal(columns,width>=1360?4:width>800?3:width>540?2:1);
    for(const name of ['Facebook','Instagram','TikTok','LinkedIn']){
     assert.ok(await page.getByRole('link',{name,exact:true}).locator('svg').isVisible());
    }
@@ -45,6 +47,10 @@ const {CATEGORIES,SUPPORT_PROJECT_CARD}=require('node:vm').runInNewContext(
    await page.setViewportSize({width:1366,height});
    await page.goto(new URL('catalog/index.html',url).href);
    await page.evaluate(()=>document.fonts.ready);
+   assert.deepEqual(await page.locator('#grid .card').evaluateAll(cards=>cards.filter(card=>{
+    const actions=card.querySelector('.card-actions');
+    return card.scrollWidth>card.clientWidth || actions.scrollHeight>44;
+   }).map(card=>card.querySelector('h3').textContent)),[]);
    await page.waitForFunction(()=>{
     const menu=document.querySelector('#sidebar');
     return (getComputedStyle(menu).position==='sticky') ===

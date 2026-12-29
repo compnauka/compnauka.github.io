@@ -126,11 +126,11 @@ const categories = CATEGORIES.map(c => ({
 const all = [...byLink.values()];
 const picks = [
   ['Швидка мишача допомога', 1], ['Клавіатурний спринт', 3], ['Симулятор збірки ПК', 5],
-  ['Спіймай світлячка', 2], ['Фермер Бот Плюс', 4], ['Основи Python', 6]
+  ['Спіймай світлячка', 2], ['Фермер Бот Плюс', 4], ['Основи Python', 6],
+  ['Клавіатурний пазл','key-puzzle'], ['Перші букви','letters']
 ];
 const illustrations = new Map([
-  ...picks, ['Мишачі перегони','race'], ['Полювання на медуз','jellyfish'],
-  ['Клавіатурний пазл','key-puzzle'], ['Перші букви','letters']
+  ...picks, ['Мишачі перегони','race'], ['Полювання на медуз','jellyfish']
 ]);
 const featured = picks.map(([name]) => {
   const service = all.find(s => s.name === name);
