@@ -187,12 +187,14 @@ const descriptions = new Map([
 const keywords = new Map([
   ['Кібербезпека для дітей', 'паролі віруси фішинг']
 ]);
+// data.js has straight apostrophes in places. The pages use the typographic one.
+const apostrophe = text => text?.replace(/(?<=\p{L})'(?=\p{L})/gu, '’');
 const byLink = new Map();
 const categories = CATEGORIES.map(c => ({
-  ...c, services: c.services.filter(s => s.link !== SUPPORT_PROJECT_CARD.link).map(s => {
-    const name = names.get(s.name) || s.name;
+  ...c, name: apostrophe(c.name), services: c.services.filter(s => s.link !== SUPPORT_PROJECT_CARD.link).map(s => {
+    const name = apostrophe(names.get(s.name) || s.name);
     const prior = byLink.get(s.link);
-    const card = {...s, name, description: descriptions.get(s.link) ?? descriptions.get(name) ?? s.description,
+    const card = {...s, name, description: descriptions.get(s.link) ?? descriptions.get(name) ?? apostrophe(s.description),
       aliases: [s.name, s.description, c.name, keywords.get(name), prior?.aliases].filter(Boolean).join(' ')};
     byLink.set(s.link, {...card, tags:[...new Set([...(prior?.tags || []), ...(s.tags || [])])]});
     return card;

@@ -1,28 +1,41 @@
 /* =========================================================================
    site-shell.css — спільна обгортка (хедер + футер) для всіх сервісів itnauka.org
+   Кольори, шрифт і радіуси — як у новому хабі (_hub/DESIGN.md).
    Стилі навмисно scoped під .ss-* класи, щоб НЕ конфліктувати з власними
    стилями кожного сервісу. Підключається автоматично через site-shell.js.
+   Висоту 64px не змінюйте: на неї спираються макети кількох сервісів.
    ========================================================================= */
+
+/* Окрема назва, щоб не змінити шрифт самого сервісу. */
+@font-face {
+    font-family: 'SS Nunito';
+    src: url(nunito.ttf);
+    font-weight: 200 1000;
+    font-display: swap;
+}
 
 .ss-header,
 .ss-footer {
-    --ss-primary: #3b82f6;
-    --ss-primary-dark: #2563eb;
-    --ss-primary-light: #eff6ff;
-    --ss-surface: #ffffff;
-    --ss-text: #1e293b;
-    --ss-text-soft: #64748b;
-    --ss-border: #e2e8f0;
-    --ss-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-    font-family: 'Open Sans', system-ui, -apple-system, sans-serif;
+    --ss-card: #ffffff;
+    --ss-ink: #182c48;
+    --ss-sub: #50647a;
+    --ss-line: #dfe6ef;
+    --ss-blue: #1955bd;
+    --ss-tint: #e6efff;
+    font: 500 16px/1.45 'SS Nunito', system-ui, sans-serif;
+    letter-spacing: normal;
+    text-transform: none;
+    text-shadow: none;
+    color: var(--ss-ink);
     box-sizing: border-box;
     /* Захист від глобальних header{}/footer{} стилів сервісів
        (margin, градієнтні фони, тіні, скруглення тощо) */
     margin: 0;
     max-width: none;
+    border: 0;
     border-radius: 0;
     text-align: start;
-    background-image: none;
+    background: var(--ss-card);
     box-shadow: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -32,16 +45,14 @@
     flex: 0 0 auto;
 }
 
-body.dark-mode .ss-header,
-body.dark-mode .ss-footer {
-    --ss-primary: #60a5fa;
-    --ss-primary-dark: #3b82f6;
-    --ss-primary-light: #1e293b;
-    --ss-surface: #1e293b;
-    --ss-text: #ffffff;
-    --ss-text-soft: #e2e8f0;
-    --ss-border: #475569;
-    --ss-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.5);
+body.dark-mode .ss-header:not(.ss-light),
+body.dark-mode .ss-footer:not(.ss-light) {
+    --ss-card: #192639;
+    --ss-ink: #edf4ff;
+    --ss-sub: #bccbdd;
+    --ss-line: #324359;
+    --ss-blue: #94baff;
+    --ss-tint: #263e60;
 }
 
 .ss-header *,
@@ -49,178 +60,226 @@ body.dark-mode .ss-footer {
     box-sizing: border-box;
 }
 
+.ss-header [hidden],
+.ss-footer [hidden] {
+    display: none !important;
+}
+
+.ss-header a,
+.ss-footer a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.ss-header svg,
+.ss-footer svg {
+    display: block;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.ss-header :focus-visible,
+.ss-footer :focus-visible {
+    outline: 3px solid var(--ss-blue);
+    outline-offset: 2px;
+}
+
 /* --- HEADER --- */
 .ss-header {
     height: 64px;
-    background-color: var(--ss-surface);
     position: sticky;
     top: 0;
     z-index: 1000;
     display: flex;
+    flex-flow: row nowrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     padding: 0 20px;
-    box-shadow: var(--ss-shadow);
-    border-bottom: 1px solid var(--ss-border);
-    transition: background-color 0.3s ease, border-color 0.3s ease;
+    border-bottom: 1px solid var(--ss-line);
 }
 
-.ss-header-left {
+.ss-header .ss-header-left {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
     min-width: 0;
 }
 
-.ss-back {
+.ss-header .ss-back {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    flex: none;
     gap: 8px;
-    padding: 8px 14px;
-    border: 1px solid var(--ss-border);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--ss-text-soft);
-    font-weight: 700;
-    font-size: 0.9rem;
-    text-decoration: none;
-    cursor: pointer;
-    transition: all 0.2s ease;
+    height: 40px;
+    padding: 0 14px 0 10px;
+    border-radius: 8px;
+    background: var(--ss-tint);
+    color: var(--ss-blue);
+    font-size: 15px;
+    font-weight: 600;
 }
 
-.ss-back:hover {
-    background-color: var(--ss-primary-light);
-    color: var(--ss-primary);
-    border-color: var(--ss-primary);
+.ss-header .ss-back:hover {
+    color: var(--ss-ink);
 }
 
-.ss-brand {
+.ss-header .ss-brand {
     display: flex;
     align-items: center;
+    flex: none;
     gap: 10px;
-    text-decoration: none;
-    min-width: 0;
 }
 
-.ss-brand-icon {
-    font-size: 1.7rem;
-    color: var(--ss-primary);
+.ss-header .ss-brand-icon {
+    width: 36px;
+    height: 36px;
+    stroke: none;
 }
 
-.ss-brand-text {
-    font-family: 'Nunito', system-ui, sans-serif;
-    font-size: 1.25rem;
-    font-weight: 900;
-    line-height: 1.05;
-    color: var(--ss-text);
-    text-transform: uppercase;
-    letter-spacing: -0.5px;
+.ss-header .ss-brand-text {
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.15;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+}
+
+.ss-header .ss-brand:hover .ss-brand-text {
+    color: var(--ss-blue);
 }
 
 /* Назва сервісу (хлібна крихта: Бренд › Назва) */
-.ss-sep {
-    color: var(--ss-text-soft);
-    font-size: 1.4rem;
+.ss-header .ss-sep {
+    color: var(--ss-sub);
+    font-size: 20px;
     line-height: 1;
-    flex-shrink: 0;
 }
 
-.ss-title {
-    font-family: 'Nunito', system-ui, sans-serif;
-    font-size: 1.05rem;
-    font-weight: 700;
-    line-height: 1.1;
-    color: var(--ss-text-soft);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+.ss-header .ss-title {
     min-width: 0;
+    overflow: hidden;
+    color: var(--ss-sub);
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.ss-theme-toggle {
+.ss-header .ss-theme-toggle {
+    display: grid;
+    flex: none;
+    place-items: center;
     width: 40px;
     height: 40px;
-    flex-shrink: 0;
-    border-radius: 50%;
-    border: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 1.15rem;
-    color: var(--ss-text-soft);
-    background-color: transparent;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    box-shadow: none;
+    color: var(--ss-sub);
     cursor: pointer;
-    transition: all 0.2s ease;
 }
 
-.ss-theme-toggle:hover {
-    background-color: var(--ss-primary-light);
-    color: var(--ss-primary);
+.ss-header .ss-theme-toggle:hover {
+    background: var(--ss-tint);
+    color: var(--ss-blue);
+}
+
+.ss-header .ss-theme-toggle[aria-pressed="true"] .ss-moon,
+.ss-header .ss-theme-toggle[aria-pressed="false"] .ss-sun {
+    display: none;
 }
 
 /* --- FOOTER --- */
 .ss-footer {
-    background-color: var(--ss-surface);
-    padding: 22px 20px;
-    text-align: center;
-    border-top: 1px solid var(--ss-border);
-    color: var(--ss-text-soft);
-    font-size: 0.9rem;
     display: flex;
-    flex-direction: column;
+    flex-flow: row wrap;
     align-items: center;
-    gap: 14px;
-    transition: background-color 0.3s ease, border-color 0.3s ease;
+    justify-content: space-between;
+    gap: 16px 24px;
+    padding: 24px max(20px, calc((100% - 1360px) / 2));
+    border-top: 1px solid var(--ss-line);
+    font-size: 15px;
 }
 
-.ss-footer-socials {
-    display: flex;
-    gap: 14px;
-}
-
-.ss-social {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    background: var(--ss-primary-light);
-    color: var(--ss-primary);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    text-decoration: none;
-    transition: all 0.2s ease;
-}
-
-.ss-social:hover {
-    background: var(--ss-primary);
-    color: #fff;
-    transform: translateY(-2px);
-}
-
-.ss-footer-copy {
+.ss-footer .ss-footer-name,
+.ss-footer .ss-footer-copy {
+    display: block;
     margin: 0;
+    color: var(--ss-ink);
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.ss-footer .ss-footer-copy {
+    color: var(--ss-sub);
+    font-weight: 500;
+}
+
+.ss-footer .ss-footer-links,
+.ss-footer .ss-footer-socials {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.ss-footer .ss-footer-links {
+    gap: 4px 12px;
+}
+
+.ss-footer .ss-social {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+}
+
+.ss-footer .ss-social svg {
+    fill: currentColor;
+    stroke: none;
+}
+
+.ss-footer .ss-support {
+    padding: 9px 0;
+    font-weight: 500;
+}
+
+.ss-footer .ss-social:hover {
+    background: var(--ss-tint);
+    color: var(--ss-blue);
+}
+
+.ss-footer .ss-support:hover {
+    color: var(--ss-blue);
 }
 
 /* --- RESPONSIVE --- */
-@media (max-width: 600px) {
+@media (max-width: 760px) {
     .ss-header {
         padding: 0 14px;
     }
 
-    .ss-back span {
+    .ss-header .ss-back,
+    .ss-header .ss-theme-toggle {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+    }
+
+    .ss-header .ss-back span {
         display: none;
-    }
-
-    .ss-back {
-        padding: 8px 12px;
-    }
-
-    .ss-brand-text {
-        font-size: 1.05rem;
     }
 
     /* Якщо є назва сервісу — на вузькому ховаємо текст бренду і роздільник, лишаємо іконку + назву */
@@ -229,9 +288,21 @@ body.dark-mode .ss-footer {
         display: none;
     }
 
-    .ss-title {
-        font-size: 0.98rem;
-        color: var(--ss-text);
+    .ss-header .ss-title {
+        color: var(--ss-ink);
+        font-weight: 600;
+    }
+
+    .ss-footer .ss-social {
+        width: 44px;
+        height: 44px;
+    }
+}
+
+@media print {
+    .ss-header,
+    .ss-footer {
+        display: none;
     }
 }
 

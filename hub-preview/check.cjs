@@ -23,6 +23,11 @@ const {CATEGORIES,SUPPORT_PROJECT_CARD}=require('node:vm').runInNewContext(
    assert.equal(await launch.count(),1);
    assert.ok(await launch.evaluate(button=>button.offsetHeight>=44 &&
      button.form.action==='https://os.itnauka.org/' && button.form.target==='_blank'));
+   assert.equal(await page.locator('.side-os').isVisible(),width>1060);
+   const colors=await page.locator('#grid .card:visible').first().evaluate(card=>
+    ['.open','.tag'].map(s=>getComputedStyle(card.querySelector(s)).backgroundColor));
+   assert.notEqual(colors[0],colors[1]);
+   assert.doesNotMatch(await page.locator('body').innerText(),/\p{L}'\p{L}/u);
    assert.equal(await page.locator('.hero').evaluate(el=>getComputedStyle(el).backgroundImage),'none');
    assert.equal(await page.locator('.home-link').evaluate(el=>getComputedStyle(el).boxShadow),'none');
    assert.equal(await page.locator('#support > svg').count(),1);
