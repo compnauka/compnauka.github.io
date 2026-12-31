@@ -182,14 +182,14 @@
         groupCounts.set(groupTitle.id, (groupCounts.get(groupTitle.id) || 0) + 1);
       }
     }
-    for (const link of document.querySelectorAll('.group-nav a')) {
+    for (const link of document.querySelectorAll('.group-nav:not(.teacher-nav) a')) {
       const groupCount = groupCounts.get(link.hash.slice(1)) || 0;
       link.hidden = !groupCount;
       link.querySelector('small').textContent = groupCount;
     }
     title.textContent = query ? `Результати пошуку (${count})`
       : global ? `Усі сервіси (${count})` : initialTitle;
-    $('#empty').hidden = count !== 0;
+    $('#empty').hidden = count !== 0 || (!global && !local.length);
     if (!count) {
       $('#empty').textContent = grade
         ? 'Нічого не знайдено. Спробуйте іншу назву або виберіть «Усі класи».'

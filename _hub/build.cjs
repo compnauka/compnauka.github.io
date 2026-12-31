@@ -1,4 +1,4 @@
-// Builds the home page, catalog/, hub/search-data.js and sitemap.xml from data.js.
+// Builds the home page, catalog/, teachers/, hub/search-data.js and sitemap.xml from data.js.
 // Run with node _hub/build.cjs from any working directory.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -18,8 +18,16 @@ const HubSearch = require('../hub/search.js');
 const site = 'https://itnauka.org/';
 const template = read('template.html');
 const showcase = read('home.html');
+// Other teachers and their projects. The first project of an author is the main one.
+// The number in home is the position on the home page.
+const teacherSections = JSON.parse(read('teachers.json'));
+const teacherProjects = teacherSections.flatMap(s => s.authors.map(a => ({author: s.author, ...a}))).flatMap(t => t.projects.map(p => ({...p, image: p.image || t.projects[0].image, author: t.author})));
+for (const {name, image} of teacherProjects) {
+  if (!image || !fs.existsSync(file('hub/' + image))) throw Error('Missing project image: ' + name);
+}
 const projectGroups = JSON.parse(read('projects.json'));
-const home = projectGroups.map(({id,title,items}) => {
+projectGroups.find(g => g.id === 'teachers').items = teacherProjects.filter(p => p.home).sort((a, b) => a.home - b.home);
+const home = projectGroups.map(({id,title,items,more}) => {
   const links = items.map(({name,url,image,description}) => {
     if (!fs.existsSync(file('hub/' + image))) throw Error('Missing project image: ' + image);
     return `<a href="${esc(url)}" target="_blank" rel="noopener">
@@ -28,7 +36,8 @@ const home = projectGroups.map(({id,title,items}) => {
     </a>`;
   });
   return showcase.replaceAll('{{ID}}',esc(id))
-    .replace('{{TITLE}}',esc(title)).replace('{{ITEMS}}',links.join('\n    '));
+    .replace('{{TITLE}}',esc(title)).replace('{{ITEMS}}',links.join('\n    '))
+    .replace('{{MORE}}',more ? `<a class="show-all" href="${esc(more.url)}">${esc(more.label)} →</a>` : '');
 }).join('\n');
 const hero = read('hero.html');
 const pages = {
@@ -294,8 +303,8 @@ const projects = [
   {name:'ОС «Віконце»', link:'https://os.itnauka.org/', illustration:'hero',
     aliases:'операційна система',
     description:'Навчальний робочий стіл у браузері. Малюй, набирай текст і працюй із файлами.'},
-  ...projectGroups.flatMap(g => g.items.map(p => ({name:p.name, link:p.url,
-    illustration:p.image.replace(/^assets\//, ''), description:p.description, aliases:g.title})))
+  ...projectGroups.flatMap(g => (g.id === 'teachers' ? teacherProjects : g.items).map(p => ({name:p.name, link:p.url,
+    illustration:p.image.replace(/^assets\//, ''), description:p.description, aliases:[g.title, p.author].filter(Boolean).join(' ')})))
 ].map(p => ({...p, aliases:p.aliases || '', project:true}));
 write('hub/search-data.js', 'const hubServices = ' + JSON.stringify(all) +
   ';\nconst hubProjects = ' + JSON.stringify(projects) + ';\n');
@@ -318,11 +327,31 @@ ${JSON.stringify({
   }, null, 2)}
 </script>`;
 const catalog = {id:'all',name:'Усі сервіси',services:all};
-for (const category of [null, catalog, ...categories]) {
+// Not a category: it has its own list and an empty grid for search results.
+const teachersPage = {id:'teachers', name:'Проєкти інших учителів', services:[]};
+pages.teachers = {
+  title: 'Проєкти інших учителів інформатики',
+  intro: 'Ці сайти й програми зробили українські вчителі. Багато з них придумано для власних уроків, але користуватися може кожен.'
+};
+const external = (url, content, attrs = '') => `<a${attrs} href="${esc(url)}" target="_blank" rel="noopener">${content}</a>`;
+const teacherCard = ({author, label: topic, projects: [main, ...others]}) => `<article class="teacher${others.length ? ' has-more' : ''}">
+    ${external(main.url, `<img loading="lazy" src="../hub/${esc(main.image)}" alt=""><h3>${esc(main.name)}</h3>`, ' class="teacher-main"')}
+    <div class="teacher-about">${author || topic ? `<p class="teacher-author">${esc(topic || author)}</p>` : ''}<p>${esc(main.description)}</p></div>
+    ${others.length ? `<ul>${others.map(p => `<li>${external(p.url, esc(p.name))}<p>${esc(p.description)}</p></li>`).join('\n    ')}</ul>` : ''}
+  </article>`;
+const teacherNav = `<nav class="group-nav teacher-nav" data-default-only aria-label="Розділи сторінки">${teacherSections.map(s => `<a href="#${s.id}">${esc(s.title)}</a>`).join('')}</nav>`;
+const suggest = `<article class="teacher teacher-suggest" data-default-only><h3>Теж зробили щось для уроків?</h3><p>Надішліть посилання, щоб ми могли додати ваш проєкт сюди.</p>
+    ${external('https://docs.google.com/forms/d/e/1FAIpQLSeZNsozzdWUrndISWPtDpGBMYDOIDfIR7AEPrWRyFmQCohU8w/viewform', 'Запропонувати проєкт', ' class="show-all"')}</article>`;
+const teacherList = teacherSections.map(s => `<section id="${s.id}" class="teacher-section" data-default-only aria-labelledby="${s.id}-title">
+  <h2 id="${s.id}-title">${esc(s.title)}</h2><p class="intro">${esc(s.intro)}</p>
+  <div class="teacher-list">${s.authors.map(teacherCard).join('\n')}</div>
+</section>`).join('\n') + suggest;
+for (const category of [null, catalog, teachersPage, ...categories]) {
   const id = category?.id || '';
   const listing = category === catalog;
-  const root = listing ? '../' : category ? '../../' : './';
-  const dir = listing ? 'catalog/' : category ? 'catalog/' + id + '/' : '';
+  const isTeachers = category === teachersPage;
+  const root = listing || isTeachers ? '../' : category ? '../../' : './';
+  const dir = listing ? 'catalog/' : isTeachers ? 'teachers/' : category ? 'catalog/' + id + '/' : '';
   const heading = category ? 'h1' : 'h2';
   const services = category ? category.services : featured;
   const intro = listing ? `У каталозі ${all.length} сервісів. Знайдіть вправу за назвою, класом або темою.` : category ? pages[id].intro : 'Інтерактивні освітні сервіси з інформатики, програмування, кібербезпеки та цифрової грамотності для дітей та школярів від пана Артема.';
@@ -341,12 +370,14 @@ for (const category of [null, catalog, ...categories]) {
   ${category ? `<p class="intro" data-default-only id="catalogIntro">${esc(intro)}</p>` : ''}
   ${groupNav}
   <div class="grid" id="grid">${grouped.length ? grouped.map(g => `<h2 class="group-title" id="${g.id}">${esc(g.name)}</h2>\n${cards(g.services)}`).join('\n') : cards(services)}</div>
+  ${isTeachers ? teacherNav + teacherList : ''}
   ${category ? '' : `<a href="catalog/" data-default-only class="show-all">Переглянути всі сервіси (${all.length}) →</a>`}
   <p id="empty" role="status" hidden>Нічого не знайдено. Спробуйте іншу назву або виберіть усі класи.</p>`;
   const values = {
     ROOT: root, ID: id, BRAND: category ? 'span' : 'h1', SUPPORT: esc(SUPPORT_PROJECT_CARD.link), CANONICAL: site + dir, DESCRIPTION: esc(intro),
     TITLE: category ? esc(pages[id]?.title || category.name) + ' | Пан Артем' : 'Комп’ютерна наука з паном Артемом | Освітні ІТ-сервіси для дітей',
     HEAD: category ? '' : homeHead,
+    TEACHERS: isTeachers ? 'aria-current="page"' : '',
     CURRENT: listing ? 'aria-current="page"' : '',
     SEARCH: `<script defer src="${root}hub/search.js"></script>\n<script defer src="${root}hub/cards.js"></script>\n<script defer src="${root}hub/search-data.js"></script>`,
     SIDEBAR: categories.map(nav).join('\n'), CONTENT: content,
@@ -379,4 +410,4 @@ write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map(url => '  <url><loc>' + url + '</loc></url>').join('\n')}
 </urlset>\n`);
-console.log(`${categories.length + 2} pages, ${urls.length} sitemap addresses, ${all.length} distinct services`);
+console.log(`${categories.length + 3} pages, ${urls.length} sitemap addresses, ${all.length} distinct services`);

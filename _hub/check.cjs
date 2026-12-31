@@ -157,6 +157,29 @@ const {CATEGORIES,SUPPORT_PROJECT_CARD}=require('node:vm').runInNewContext(
    assert.equal(width*9,height*16,src);
    assert.equal(fit,'contain',src);
   }
+  const teachers=JSON.parse(fs.readFileSync(__dirname+'/teachers.json','utf8')).flatMap(s=>s.authors);
+  for(const width of [320,390,768,1080,1440]){
+   await page.setViewportSize({width,height:844});
+   await page.goto(url);
+   await page.locator('#teachers .show-all').click();
+   await page.waitForURL('**/teachers/');
+   await page.evaluate(()=>document.fonts.ready);
+   assert.equal(await page.evaluate(()=>document.body.scrollWidth),width);
+   assert.equal(await page.locator('h1').count(),1);
+   assert.equal(await page.locator('.teacher-main,.teacher li a').count(),teachers.flatMap(t=>t.projects).length);
+   assert.equal(await page.locator('#empty').isVisible(),false);
+   assert.equal(await page.locator('.teacher-nav a:visible').count(),3);
+   await page.locator('.teacher-main img').evaluateAll(images=>Promise.all(images.map(img=>{img.loading='eager';return img.decode();})));
+   if(out)await page.screenshot({path:out+'/teachers-'+width+'.png',fullPage:true});
+  }
+  await page.fill('#search','Мізюк');
+  assert.equal(await page.locator('#grid .card:visible').count(),teachers.find(t=>t.author==='Олександр Мізюк').projects.length);
+  assert.equal(await page.locator('.teacher-section:visible').count(),0);
+  await page.fill('#search','');
+  assert.equal(await page.locator('.teacher-section:visible').count(),3);
+  assert.equal(await page.locator('#empty').isVisible(),false);
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(new URL('catalog/',url).href);
   const hits=page.locator('#grid .card:visible h3');
   await page.fill('#search','Клавіо');
   assert.deepEqual(await hits.allTextContents(),['Клавіо']);
