@@ -19,6 +19,16 @@ const {CATEGORIES,SUPPORT_PROJECT_CARD}=require('node:vm').runInNewContext(
    await page.goto(url);
    await page.evaluate(()=>document.fonts.ready);
    assert.equal(await page.evaluate(()=>document.body.scrollWidth),width);
+   const launch=page.getByRole('button',{name:'Запустити «Віконце»'});
+   assert.equal(await launch.count(),1);
+   assert.ok(await launch.evaluate(button=>button.offsetHeight>=44 &&
+     button.form.action==='https://os.itnauka.org/' && button.form.target==='_blank'));
+   assert.equal(await page.locator('.hero').evaluate(el=>getComputedStyle(el).backgroundImage),'none');
+   assert.equal(await page.locator('.home-link').evaluate(el=>getComputedStyle(el).boxShadow),'none');
+   assert.equal(await page.locator('#support > svg').count(),1);
+   assert.ok(await page.locator('.grade:visible').evaluateAll(items=>items.every(item=>item.offsetHeight>=44)));
+   assert.ok(await page.locator('#grid .card:visible h3').evaluateAll(items=>
+    items.every(item=>parseFloat(getComputedStyle(item).fontSize)>=18)));
    assert.equal(await page.locator('#grid .card:visible').count(),width>=1360?8:6);
    const columns=await page.locator('#grid').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
    assert.equal(columns,width>=1360?4:width>800?3:width>540?2:1);
@@ -60,8 +70,32 @@ const {CATEGORIES,SUPPORT_PROJECT_CARD}=require('node:vm').runInNewContext(
    await page.locator('#sidebar .support').scrollIntoViewIfNeeded();
    assert.ok(await page.locator('#sidebar .support').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
   }
+  for(const width of [320,390,540]){
+   await page.setViewportSize({width,height:844});
+   await page.goto(url);
+   await page.evaluate(()=>document.fonts.ready);
+   assert.ok(await page.locator('#grid .card-link img').first().evaluate(img=>img.offsetWidth>240));
+   await page.click('.hero .launch');
+   await page.waitForURL('**/catalog/index.html');
+   await page.evaluate(()=>document.fonts.ready);
+   assert.deepEqual(await page.locator('#grid .card').evaluateAll(cards=>cards.filter(card=>{
+    const img=card.querySelector('img'), actions=card.querySelector('.card-actions');
+    return img.offsetWidth>140 || card.scrollWidth>card.clientWidth ||
+      img.getBoundingClientRect().bottom>actions.getBoundingClientRect().top ||
+      actions.querySelector('button').offsetWidth<44 || actions.querySelector('.open').offsetHeight<44 ||
+      [...card.querySelectorAll('.tag')].some(tag=>tag.offsetHeight<32);
+   }).map(card=>card.querySelector('h3').textContent)),[]);
+  }
   await page.setViewportSize({width:390,height:844});
   await page.goto(url);
+  // Find a beginner's exercise using only the class filter, then return to the selection.
+  await page.locator('.grade[data-grade]:not([data-grade=""])').first().click();
+  const exercise=page.locator('#grid .card:visible').filter({hasText:'Перші букви'});
+  await page.waitForSelector('body.searching');
+  assert.equal(await exercise.count(),1);
+  assert.equal(await exercise.locator('.open').getAttribute('href'),await exercise.locator('.card-link').getAttribute('href'));
+  await page.locator('.grade[data-grade=""]').click();
+  await page.waitForSelector('.hero:visible');
   await page.click('#menuToggle');
   assert.equal(await page.locator('#sidebar').evaluate(el=>getComputedStyle(el).overflowY),'auto');
   await page.click('[data-category=programming]');
@@ -76,6 +110,7 @@ const {CATEGORIES,SUPPORT_PROJECT_CARD}=require('node:vm').runInNewContext(
   await page.keyboard.press('Escape');
   await page.click('#themeToggle');
   const unique=new Set();
+  const categoryImages=new Map();
   for(const category of CATEGORIES){
    await page.goto(url+'#'+category.id);
    await page.waitForURL('**/catalog/'+category.id+'/index.html');
@@ -85,7 +120,20 @@ const {CATEGORIES,SUPPORT_PROJECT_CARD}=require('node:vm').runInNewContext(
    // Groups may change the order of the cards, but never the set.
    assert.deepEqual((await page.locator('#grid .card-link').evaluateAll(nodes=>nodes.map(a=>a.href))).sort(),[...expected].sort());
    assert.equal(await page.locator('h1').count(),1);
-   assert.equal(await page.locator('#grid .card-link img').evaluateAll(images=>images.filter(img=>img.getBoundingClientRect().width===0).length),0);
+   assert.ok(await page.locator('#sidebar [aria-current]').evaluate(link=>{
+    const style=getComputedStyle(link);
+    return style.boxShadow==='none' && style.backgroundImage==='none' &&
+     style.borderInlineStartWidth==='0px' && getComputedStyle(link.querySelector('svg')).color===style.color;
+   }));
+   const cards=await page.locator('#grid .card-link').evaluateAll(links=>links.map(link=>{
+    const img=link.querySelector('img');
+    return [link.href,img.src,img.getBoundingClientRect().width];
+   }));
+   for(const [href,src,width] of cards){
+    assert.ok(width>0,href);
+    if(categoryImages.has(href))assert.equal(src,categoryImages.get(href),href);
+    categoryImages.set(href,src);
+   }
    assert.equal(await page.evaluate(()=>document.body.scrollWidth),390);
    if(out && category.id==='ai')await page.screenshot({path:out+'/ai.png'});
   }
@@ -94,6 +142,16 @@ const {CATEGORIES,SUPPORT_PROJECT_CARD}=require('node:vm').runInNewContext(
   assert.equal(await page.locator('#sidebar [aria-current]').textContent(),'Усі сервіси');
   assert.equal(await page.locator('#grid .card:visible').count(),unique.size);
   assert.deepEqual(await page.locator('#grid .card-link').evaluateAll(nodes=>nodes.map(a=>a.href)),[...unique]);
+  const illustrations=await page.locator('#grid .card-link img').evaluateAll(images=>Promise.all(images.map(async img=>{
+   img.loading='eager';
+   await img.decode();
+   return [img.closest('a').href,img.src,img.naturalWidth,img.naturalHeight,getComputedStyle(img).objectFit];
+  })));
+  for(const [href,src,width,height,fit] of illustrations){
+   assert.equal(src,categoryImages.get(href),href);
+   assert.equal(width*9,height*16,src);
+   assert.equal(fit,'contain',src);
+  }
   const hits=page.locator('#grid .card:visible h3');
   await page.fill('#search','Клавіо');
   assert.deepEqual(await hits.allTextContents(),['Клавіо']);
